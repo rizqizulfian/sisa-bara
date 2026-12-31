@@ -1,6 +1,7 @@
 // Jubah dan ekor syal: simulasi Verlet kecil, supaya kainnya ikut bernapas
 // bersama gerak badan. Titik dihitung di ruang dunia, digambar di ruang `root`.
 import * as THREE from 'three';
+import { fbm, texture } from './surfaces.ts';
 
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const STEP = 1 / 60;
@@ -19,6 +20,18 @@ interface SheetShape {
   length: number;
   anchor: THREE.Vector3;
   wind: number;
+}
+
+/** Ujung bawah sobek dan bolong-bolong kecil; hitam = hilang. */
+function torn(material: THREE.MeshStandardMaterial, seed: number, depth: number) {
+  material.alphaMap = texture((u, down) => {
+    const edge = 1 - depth * fbm(u * 0.5 + seed, 0.3, 16, 3) ** 1.4 * 1.9;
+    const hole = down > 0.45 && fbm(u + seed, down, 7, 3) > 0.71;
+    const kept = down < edge && !hole ? 255 : 0;
+    return [kept, kept, kept];
+  }, false, 128);
+  material.alphaTest = 0.5;
+  return material;
 }
 
 function sheet(
@@ -44,6 +57,7 @@ function sheet(
   const geometry = new THREE.BufferGeometry();
   const positions = new Float32Array(points.length * 3);
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(points.flatMap(({ r, c }) => [c / (columns - 1), 1 - r / (rows - 1)]), 2));
   const index: number[] = [];
   for (let r = 0; r + 1 < rows; r++) {
     for (let c = 0; c + 1 < columns; c++) {
@@ -126,11 +140,10 @@ function sheet(
   return { reset, simulate, draw };
 }
 
-export function createCloth(root: THREE.Object3D, chest: THREE.Object3D, m: { cape: THREE.Material; scarf: THREE.Material }) {
+export function createCloth(root: THREE.Object3D, chest: THREE.Object3D, m: { cape: THREE.MeshStandardMaterial; scarf: THREE.Material }) {
   const sheets = [
-    sheet(root, chest, m.cape, { columns: 7, rows: 8, width: 0.36, flare: 0.75, length: 0.78, anchor: vec(0, 0.5, -0.2), wind: 0 }),
-    sheet(root, chest, m.scarf, { columns: 2, rows: 9, width: 0.1, flare: 0.3, length: 0.86, anchor: vec(0.07, 0.6, -0.15), wind: 1.6 }),
-    sheet(root, chest, m.scarf, { columns: 2, rows: 7, width: 0.08, flare: 0.3, length: 0.6, anchor: vec(-0.05, 0.59, -0.16), wind: 0.9 }),
+    sheet(root, chest, torn(m.cape, 0.2, 0.42), { columns: 7, rows: 9, width: 0.42, flare: 0.62, length: 1.0, anchor: vec(0, 0.5, -0.2), wind: 0 }),
+    sheet(root, chest, m.scarf, { columns: 2, rows: 7, width: 0.075, flare: 0.2, length: 0.42, anchor: vec(0.07, 0.58, -0.2), wind: 0.4 }),
   ];
   let pending = 0;
   let started = false;
