@@ -43,7 +43,7 @@ const tuning = structuredClone(TUNING);
 const knobs = (source: Tuning, group: Group): Record<string, number> => source[group];
 let saved: Record<string, number> = {};
 try {
-  saved = JSON.parse(localStorage.getItem(STORAGE)) ?? {};
+  saved = JSON.parse(localStorage.getItem(STORAGE) ?? 'null') ?? {};
 } catch {
   // Simpanan rusak atau storage diblokir: pakai angka bawaan.
 }
@@ -428,7 +428,7 @@ function frame(now: number) {
   telegraph(show ? attackShape(world) : null, b.state === 'windup' ? b.time / b.windup : 1);
 
   canvas.classList.toggle('slow', world.slow > 0);
-  updateStage(now / 1000, animDt);
+  updateStage(now / 1000);
   fx.update(animDt);
   updateCamera(controls.turn, dt);
   updateHud();
