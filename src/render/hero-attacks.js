@@ -1,98 +1,209 @@
-// Pose ayunan pedang. Tiap fungsi mengisi `want`, pose tujuan yang dikejar hero.js.
-import { clamp, lerp, outQuad, smooth, vec } from './hero-math.js';
+// Ayunan pedang. Tiap tebasan adalah busur di satu bidang, dihitung di ruang badan
+// (x = kiri, y = atas, z = depan), lalu diubah ke ruang dada yang dikejar hero.js.
+import * as THREE from 'three';
+import { clamp, clamp01, lerp, outQuad, smooth, vec } from './hero-math.js';
 
-// Arah gerak pedang saat kena: x = kiri si Pengembara, y = atas, z = depan.
-export const CUTS = {
-  attack: [1, -0.25, 0.25],
-  attack2: [-1, -0.1, 0.25],
-  attack3: [0, 0, 1],
-  heavy: [0.15, -1, 0.35],
-  rollAttack: [0.4, 1, 0.2],
+const RAD = Math.PI / 180;
+const SHOULDER = vec(-0.245, 0.44, 0);
+const TIP = 1.05;
+// Bilah melewati depan badan tepat saat jendela kena dibuka.
+const LEAD = 0.08;
+const SWING = 0.18;
+const SCALARS = ['twist', 'lean', 'bend', 'drop', 'hips', 'push'];
+
+// Tebasan ke kiri melepas putaran badan ke kiri; perisai ditarik ke belakang sebagai imbangan.
+const FOREHAND = {
+  arm: [-105, 58], blade: [-128, 98], reach: [0.42, 0.44],
+  wind: { twist: -0.62, lean: -0.06, bend: 0, drop: 0.08, hips: -0.12, push: -0.06, off: [0.3, 0.26, 0.3], face: [0.45, 0, 0.9] },
+  hit: { twist: 0.62, lean: 0.24, bend: 0, drop: 0.13, hips: 0.22, push: 0.1, off: [0.44, 0.1, -0.14], face: [0.95, 0.1, -0.1] },
+};
+// Tebasan balik ke kanan: bahu kanan maju dulu, lalu dada membuka.
+const BACKHAND = {
+  arm: [-62, 88], blade: [-112, 104], reach: [0.44, 0.47],
+  wind: { twist: 0.66, lean: 0.08, bend: 0, drop: 0.12, hips: 0.2, push: -0.04, off: [0.42, 0.02, -0.16], face: [0.95, 0, -0.2] },
+  hit: { twist: -0.5, lean: 0.16, bend: 0, drop: 0.1, hips: -0.2, push: 0.1, off: [0.46, 0.2, 0.02], face: [0.9, 0.05, 0.35] },
+};
+const make = (base, { wind, hit, ...rest }) => ({ ...base, ...rest, wind: { ...base.wind, ...wind }, hit: { ...base.hit, ...hit } });
+
+// `line` = arah gerak ujung pedang saat lewat depan badan.
+const CUTS = {
+  left: make(FOREHAND, { line: [1, -0.04] }),
+  right: make(BACKHAND, { line: [-1, -0.02] }),
+  downLeft: make(FOREHAND, { line: [0.72, -0.7], wind: { bend: -0.12, lean: -0.1 }, hit: { bend: 0.1, lean: 0.34, drop: 0.17 } }),
+  upRight: make(BACKHAND, { line: [-0.72, 0.7], wind: { lean: 0.3, drop: 0.2, bend: 0.1 }, hit: { lean: -0.04, drop: 0.03, bend: -0.08 } }),
+  upLeft: make(FOREHAND, { line: [0.72, 0.7], blade: [-118, 92], wind: { lean: 0.26, drop: 0.2 }, hit: { lean: -0.04, drop: 0.03 } }),
+  downRight: make(BACKHAND, { line: [-0.72, -0.7], wind: { lean: -0.04, drop: 0.05 }, hit: { lean: 0.32, drop: 0.17 } }),
+  down: make(FOREHAND, {
+    line: [0.14, -1], arm: [-100, 34], blade: [-142, 48], reach: [0.46, 0.5],
+    wind: { twist: -0.3, lean: -0.16, drop: 0.02 }, hit: { twist: 0.22, lean: 0.4, drop: 0.18 },
+  }),
+  up: make(FOREHAND, {
+    line: [0.14, 1], arm: [-88, 62], blade: [-112, 84], reach: [0.4, 0.5],
+    wind: { twist: -0.45, lean: 0.3, drop: 0.2 }, hit: { twist: 0.25, lean: -0.08, drop: 0.02 },
+  }),
+  thrust: make(FOREHAND, {
+    line: [0, 0], from: [-0.2, -0.24, -0.22], to: [0.1, -0.03, 0.53],
+    wind: { twist: -0.62, lean: -0.02, drop: 0.15, push: -0.12 }, hit: { twist: 0.42, lean: 0.36, drop: 0.18, push: 0.16 },
+  }),
+  turnLeft: make(FOREHAND, { line: [1, -0.06], spin: 1, wind: { drop: 0.15 }, hit: { drop: 0.18 } }),
+  turnRight: make(BACKHAND, { line: [-1, -0.06], spin: -1, wind: { drop: 0.15 }, hit: { drop: 0.18 } }),
+  // Berat: diangkat jauh ke belakang kepala, lalu dibelah ke bawah.
+  cleave: make(FOREHAND, {
+    line: [0.12, -1], arm: [-108, 42], blade: [-165, 52], reach: [0.5, 0.5],
+    wind: { twist: -0.4, lean: -0.28, drop: 0.03, push: -0.12 }, hit: { twist: 0.25, lean: 0.56, drop: 0.24, push: 0.18 },
+  }),
 };
 
-// Tiap ayunan punya tiga pose: ancang-ancang, ujung ayunan, lalu kembali siaga.
-const STRIKES = {
-  // Tusukan penutup kombo: ditarik ke pinggang, lalu seluruh badan maju.
-  attack3: {
-    wind: { hand: [-0.42, 0.2, -0.22], aim: [-0.05, 0.05, 1], twist: -0.6, lean: -0.05, drop: 0.12, footR: -0.3, footL: 0.18 },
-    hit: { hand: [-0.12, 0.36, 0.52], aim: [0.05, 0, 1], twist: 0.45, lean: 0.42, drop: 0.17, footR: -0.34, footL: 0.46 },
-  },
-  // Berat: pedang diangkat ke belakang kepala, lalu dibelah ke bawah.
-  heavy: {
-    wind: { hand: [-0.24, 0.86, -0.08], aim: [-0.1, 0.45, -0.9], twist: -0.35, lean: -0.26, drop: 0.04, footR: -0.26, footL: 0.2 },
-    hit: { hand: [-0.12, 0.08, 0.5], aim: [0.05, -0.6, 0.8], twist: 0.2, lean: 0.55, drop: 0.22, footR: -0.28, footL: 0.42 },
-  },
-  // Serangan roll: tebasan naik dari bawah.
-  rollAttack: {
-    wind: { hand: [-0.42, -0.02, -0.14], aim: [-0.3, -0.55, -0.78], twist: -0.55, lean: 0.4, drop: 0.24, footR: -0.3, footL: 0.3 },
-    hit: { hand: [-0.04, 0.66, 0.34], aim: [0.4, 0.82, 0.4], twist: 0.45, lean: 0.05, drop: 0.05, footR: -0.2, footL: 0.36 },
-  },
-};
-const from = vec();
+// Siaga di akhir ayunan, dari bahu kanan.
+const READY = { hand: vec(-0.14, -0.41, 0.13), aim: vec(-0.2, -0.62, 0.76).normalize(), flat: vec(-0.5, 0.8, 0.3).normalize(), twist: -0.12, lean: 0.04, bend: 0, drop: 0.05, hips: 0, push: 0, off: vec(0.35, 0.16, 0.19), face: vec(0.62, 0.05, 0.78) };
 
-function strike(want, p, move, { wind, hit }) {
-  const { activeStart, activeEnd, duration } = move;
-  // k: 0 = ancang-ancang, 1 = ujung ayunan.
-  const k = outQuad((p.time - activeStart) / (activeEnd - activeStart));
-  const mix = (a, b) => lerp(a, b, k);
-  want.hand.set(...wind.hand).lerp(from.set(...hit.hand), k);
-  want.aim.set(...wind.aim).lerp(from.set(...hit.aim), k);
-  want.flat.set(1, 0, 0);
-  want.off.set(0.36, 0.18, 0.02);
-  want.face.set(0.9, 0.1, 0.35);
-  want.twist = mix(wind.twist, hit.twist);
-  want.lean = mix(wind.lean, hit.lean);
-  want.drop = mix(wind.drop, hit.drop);
-  want.footR.set(-0.19, 0.07, mix(wind.footR, hit.footR));
-  want.footL.set(0.15, 0.07, mix(wind.footL, hit.footL));
-  want.look = 0;
-  want.angry = 1;
-  // Sisa waktu: tahan sebentar di ujung, baru turun ke siaga.
-  const back = smooth((p.time - activeEnd - (duration - activeEnd) * 0.4) / ((duration - activeEnd) * 0.6));
-  if (back > 0) {
-    want.hand.lerp(from.set(-0.39, 0.03, 0.13), back);
-    want.aim.lerp(from.set(-0.2, -0.62, 0.76), back);
-    want.lean = lerp(want.lean, 0.05, back);
-    want.drop = lerp(want.drop, 0.04, back);
-    want.twist = lerp(want.twist, -0.1, back);
+const side = vec();
+/** Titik di busur ayunan; `arm` dan `blade` 0..1 supaya lengan bisa mendahului bilah. */
+function onPath(out, cut, arm, blade) {
+  if (cut.from) {
+    out.hand.set(lerp(cut.from[0], cut.to[0], arm), lerp(cut.from[1], cut.to[1], arm), lerp(cut.from[2], cut.to[2], arm));
+    out.aim.set(0.02, 0.02, 1).normalize();
+    out.flat.set(1, 0, 0);
+    return;
   }
+  side.set(cut.line[0], cut.line[1], 0).normalize();
+  const h = lerp(cut.arm[0], cut.arm[1], arm) * RAD;
+  const b = lerp(cut.blade[0], cut.blade[1], blade) * RAD;
+  const reach = lerp(cut.reach[0], cut.reach[1], arm) + 0.08 * Math.sin(Math.PI * clamp01(arm));
+  out.hand.copy(side).multiplyScalar(Math.sin(h));
+  out.hand.z = Math.cos(h);
+  out.hand.multiplyScalar(Math.min(0.53, reach));
+  out.aim.copy(side).multiplyScalar(Math.sin(b));
+  out.aim.z = Math.cos(b);
+  // Pipi bilah menghadap keluar bidang, jadi mata pedangnya yang di depan.
+  out.flat.set(-side.y, side.x, 0);
 }
 
-function slash(want, p, move) {
-  const { activeStart, activeEnd, duration } = move;
-  const side = p.move === 'attack2' ? -1 : 1;
-  let angle;
-  let height = 0.3;
-  if (p.time < activeStart) {
-    const k = smooth(p.time / activeStart);
-    angle = lerp(-0.6, -2.15, k) * side;
-    height = lerp(0.2, 0.46, k);
-  } else if (p.time < activeEnd) {
-    const k = outQuad((p.time - activeStart) / (activeEnd - activeStart));
-    angle = lerp(-2.15, 1.9, k) * side;
-    height = lerp(0.46, 0.2, k);
-  } else {
-    const k = smooth((p.time - activeEnd) / (duration - activeEnd));
-    angle = lerp(1.9 * side, -0.5, k);
-    height = lerp(0.2, 0.08, k);
-  }
-  const reach = 0.44;
-  want.hand.set(-0.17 + Math.sin(angle) * 0.36, height, 0.06 + Math.cos(angle) * reach);
-  want.aim.set(Math.sin(angle), (height - 0.28) * 0.9, Math.cos(angle));
-  want.flat.set(0, 1, 0);
-  want.off.set(0.36, 0.14, 0.04);
-  want.face.set(0.9, 0.1, 0.35);
-  want.twist = clamp(angle * 0.36, -0.7, 0.6);
-  want.lean = p.time < activeStart ? -0.06 : 0.24;
-  want.drop = 0.1;
-  want.footR.set(-0.19, 0.07, -0.2);
-  want.footL.set(0.15, 0.07, 0.3);
-  want.look = 0;
-  want.angry = 1;
+/** Pindah antar arah lewat depan badan, ga pernah memotong lewat punggung atau kepala. */
+function around(out, a, b, k, lift) {
+  const ra = a.length();
+  const rb = b.length();
+  const yawA = Math.atan2(a.x, a.z);
+  const yawB = Math.atan2(b.x, b.z);
+  const yaw = lerp(yawA, yawB, k);
+  const far = clamp01((Math.abs(yawB - yawA) - 1.4) / 2);
+  const pitch = lerp(Math.asin(clamp(a.y / ra, -1, 1)), Math.asin(clamp(b.y / rb, -1, 1)), k) + lift * far * Math.sin(Math.PI * k);
+  const r = lerp(ra, rb, k);
+  out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(r);
 }
 
-export function attackPose(want, p, tuning) {
-  const move = tuning[p.move];
-  if (STRIKES[p.move]) strike(want, p, move, STRIKES[p.move]);
-  else slash(want, p, move);
+const spot = () => ({ hand: vec(), aim: vec(), flat: vec() });
+const before = spot();
+const after = spot();
+const UP = vec(0, 1, 0);
+
+/** Arah gerak ujung pedang saat kena, di ruang dunia, dihitung dari busurnya sendiri. */
+export function cutDirection(out, name, facing) {
+  const cut = CUTS[name];
+  onPath(before, cut, 0.45, 0.45);
+  onPath(after, cut, 0.55, 0.55);
+  out.copy(after.hand).addScaledVector(after.aim, TIP).sub(before.hand).addScaledVector(before.aim, -TIP);
+  return out.normalize().applyAxisAngle(UP, facing);
+}
+
+export function createAttacks() {
+  const start = { ...spot(), off: vec(), face: vec(), footR: vec(), footL: vec(), spin: 0 };
+  const goal = spot();
+  const turn = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const mix = vec();
+  let last = Infinity;
+  let stepR = true;
+  let live = false;
+
+  // Ayunan baru berangkat dari pose terakhir, jadi kombo mengalir.
+  function begin(now, p, yaw) {
+    turn.setFromEuler(euler.set(now.lean, now.twist, now.bend));
+    start.hand.subVectors(now.hand, SHOULDER).applyQuaternion(turn);
+    start.aim.copy(now.aim).normalize().applyQuaternion(turn);
+    start.flat.copy(now.flat).normalize().applyQuaternion(turn);
+    for (const key of SCALARS) start[key] = now[key];
+    start.off.copy(now.off);
+    start.face.copy(now.face);
+    start.footR.copy(now.footR);
+    start.footL.copy(now.footL);
+    // Hadap baru dicapai dengan memutar badan, bukan melompat.
+    start.spin = Math.atan2(Math.sin(yaw - p.facing), Math.cos(yaw - p.facing));
+    stepR = now.footR.z <= now.footL.z;
+  }
+
+  function blend(want, a, b, k) {
+    for (const key of SCALARS) want[key] = lerp(a[key], b[key], k);
+  }
+
+  function pose(want, now, p, tuning, yaw) {
+    if (p.time < last) begin(now, p, yaw);
+    last = p.time;
+    const cut = CUTS[p.cut];
+    const { wind, hit } = cut;
+    const { activeStart, lungeStart, duration } = tuning[p.move];
+    const t = p.time;
+    const release = activeStart - LEAD;
+    const end = release + SWING;
+    const u = (t - release) / SWING;
+
+    if (u < 0) {
+      // Ancang-ancang: cepat ke posisi, lalu menahan.
+      const k = p.move === 'heavy' ? smooth(t / (release * 0.85)) : outQuad(t / release);
+      onPath(goal, cut, 0, 0);
+      if (start.flat.dot(goal.flat) < 0) goal.flat.negate();
+      around(want.hand, start.hand, goal.hand, k, 0.5);
+      around(want.aim, start.aim, goal.aim, k, 0.9);
+      want.flat.lerpVectors(start.flat, goal.flat, k);
+      blend(want, start, wind, k);
+      want.off.copy(start.off).lerp(mix.fromArray(wind.off), k);
+      want.face.copy(start.face).lerp(mix.fromArray(wind.face), k);
+    } else {
+      // Pinggul dulu, lalu dada, lalu lengan, bilah paling akhir.
+      const body = smooth(u * 1.3);
+      onPath(goal, cut, smooth(u * 1.12), smooth(u));
+      if (start.flat.dot(goal.flat) < 0) goal.flat.negate();
+      blend(want, wind, hit, body);
+      want.off.fromArray(wind.off).lerp(mix.fromArray(hit.off), body);
+      want.face.fromArray(wind.face).lerp(mix.fromArray(hit.face), body);
+      // Tahan sebentar di ujung ayunan, baru turun ke siaga.
+      const k = smooth((t - end - (duration - end) * 0.3) / ((duration - end) * 0.7));
+      around(want.hand, goal.hand, READY.hand, k, 0);
+      around(want.aim, goal.aim, READY.aim, k, 0);
+      want.flat.lerpVectors(goal.flat, READY.flat, k);
+      if (k > 0) {
+        blend(want, hit, READY, k);
+        want.off.lerp(READY.off, k);
+        want.face.lerp(READY.face, k);
+      }
+    }
+    want.hips = lerp(want.hips, hit.hips, u < 0 ? smooth((t - release + 0.04) / 0.12) : 0);
+
+    turn.setFromEuler(euler.set(want.lean, want.twist, want.bend)).invert();
+    want.hand.applyQuaternion(turn).add(SHOULDER);
+    want.aim.applyQuaternion(turn);
+    want.flat.applyQuaternion(turn);
+
+    // Kaki belakang melangkah dan mendarat saat pedang kena.
+    const land = clamp01((t - lungeStart) / (activeStart - lungeStart));
+    const stride = smooth(land);
+    const lift = Math.sin(Math.PI * land) * 0.13;
+    want.footR.copy(start.footR).lerp(mix.set(-0.18, 0.07, stepR ? 0.36 : -0.3), stride);
+    want.footL.copy(start.footL).lerp(mix.set(0.17, 0.07, stepR ? -0.3 : 0.36), stride);
+    (stepR ? want.footR : want.footL).y += lift;
+
+    want.spin = start.spin * (1 - smooth(t / release));
+    if (cut.spin) {
+      const s = clamp01((t - 0.03) / (activeStart + 0.05));
+      want.spin += cut.spin * Math.PI * 2 * (1 - (1 - s) ** 1.7);
+    }
+    live = u > (cut.spin ? -0.7 : 0.08) && t < end + 0.03;
+    // Mata tetap ke lawan walau dada berputar.
+    want.look = clamp(-want.twist * 0.85, -0.7, 0.7);
+    want.nod = 0;
+    want.angry = 1;
+  }
+
+  /** Bilah sedang menebas; dipakai buat jejak pedang. */
+  return { pose, live: () => live };
 }

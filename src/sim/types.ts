@@ -6,6 +6,12 @@ export type PlayerState = 'idle' | 'run' | 'guard' | 'roll' | 'backstep' | 'atta
 export type DodgeState = 'roll' | 'backstep';
 export type FreeState = 'idle' | 'run' | 'guard';
 export type MoveName = 'attack' | 'attack2' | 'attack3' | 'rollAttack' | 'heavy';
+/** Arah stik dibanding hadap badan saat menyerang. */
+export type Aim = 'neutral' | 'left' | 'right' | 'forward' | 'back';
+/** Garis tebasan: ke mana pedangnya bergerak, dilihat dari belakang si Pengembara. */
+export type CutName =
+  | 'left' | 'right' | 'downLeft' | 'upRight' | 'upLeft' | 'downRight' | 'down' | 'up'
+  | 'thrust' | 'turnLeft' | 'turnRight' | 'cleave';
 
 export type BossState = 'idle' | 'approach' | 'windup' | 'air' | 'active' | 'recovery' | 'stagger' | 'dead';
 export type AttackName = 'sweep' | 'slam' | 'combo1' | 'combo2' | 'leap' | 'nova';
@@ -41,7 +47,7 @@ export interface Input {
   lock: boolean;
 }
 
-export type Buffered = { kind: 'attack' | 'heavy'; at: number } | { kind: 'dodge'; at: number; move: Point };
+export type Buffered = { kind: 'attack' | 'heavy' | 'dodge'; at: number; move: Point };
 
 export interface Player extends Point {
   facing: number;
@@ -58,6 +64,7 @@ export interface Player extends Point {
   buffered: Buffered | null;
   hitDone: boolean;
   move: MoveName;
+  cut: CutName;
   attackEndAt: number;
   dodgeAt: number;
   dodgeEndAt: number;

@@ -200,8 +200,11 @@ export function createTelegraph(scene) {
 
 // Jejak pedang: pita dari posisi bilah beberapa saat terakhir, memudar ke ekor.
 export function createSwordTrail(scene) {
-  const SAMPLES = 14;
-  const LIFE = 0.14;
+  const HISTORY = 16;
+  // Tiap jarak antar frame dihaluskan jadi beberapa ruas, supaya busurnya ga patah-patah.
+  const SMOOTH = 4;
+  const SAMPLES = (HISTORY - 1) * SMOOTH + 1;
+  const LIFE = 0.17;
   const positions = new Float32Array(SAMPLES * 6);
   const colors = new Float32Array(SAMPLES * 6);
   const geometry = new THREE.BufferGeometry();
@@ -219,20 +222,53 @@ export function createSwordTrail(scene) {
   mesh.frustumCulled = false;
   scene.add(mesh);
   const history = [];
+  const spare = Array.from({ length: HISTORY + 1 }, () => ({ base: new THREE.Vector3(), tip: new THREE.Vector3(), age: 0 }));
   const tint = new THREE.Color();
+  const base0 = new THREE.Vector3();
+  const tip0 = new THREE.Vector3();
+  const spline = (out, a, b, c, d, t) => {
+    for (const axis of ['x', 'y', 'z']) {
+      const m0 = (c[axis] - a[axis]) / 2;
+      const m1 = (d[axis] - b[axis]) / 2;
+      const gap = b[axis] - c[axis];
+      out[axis] = b[axis] + t * (m0 + t * (-3 * gap - 2 * m0 - m1 + t * (2 * gap + m0 + m1)));
+    }
+  };
 
   return function update(dt, active, base, tip, color) {
     for (const item of history) item.age += dt;
-    if (active && dt > 0) history.unshift({ base: base.clone(), tip: tip.clone(), age: 0 });
-    while (history.length > SAMPLES || (history.length && history.at(-1).age > LIFE)) history.pop();
+    if (active && dt > 0) {
+      const item = spare.pop();
+      item.base.copy(base);
+      item.tip.copy(tip);
+      item.age = 0;
+      history.unshift(item);
+    }
+    while (history.length > HISTORY || (history.length && history.at(-1).age > LIFE)) spare.push(history.pop());
     mesh.visible = history.length > 1;
     if (!mesh.visible) return;
     tint.set(color);
     for (let i = 0; i < SAMPLES; i++) {
-      const item = history[Math.min(i, history.length - 1)];
-      positions.set([item.base.x, item.base.y, item.base.z, item.tip.x, item.tip.y, item.tip.z], i * 6);
-      const fade = Math.max(0, 1 - item.age / LIFE) ** 1.5;
-      colors.set([tint.r * fade * 0.12, tint.g * fade * 0.12, tint.b * fade * 0.12, tint.r * fade, tint.g * fade, tint.b * fade], i * 6);
+      const end = history.length - 1;
+      const at = Math.min(Math.floor(i / SMOOTH), end);
+      const t = at === end ? 0 : (i % SMOOTH) / SMOOTH;
+      const a = history[Math.max(0, at - 1)];
+      const b = history[at];
+      const c = history[Math.min(end, at + 1)];
+      const d = history[Math.min(end, at + 2)];
+      spline(base0, a.base, b.base, c.base, d.base, t);
+      spline(tip0, a.tip, b.tip, c.tip, d.tip, t);
+      const left = Math.max(0, 1 - (b.age + (c.age - b.age) * t) / LIFE);
+      // Ekornya meruncing ke lintasan ujung pedang, jadi arah tebasannya kebaca.
+      base0.lerp(tip0, 0.9 * (1 - left));
+      base0.toArray(positions, i * 6);
+      tip0.toArray(positions, i * 6 + 3);
+      const fade = left ** 1.3;
+      for (let j = 0; j < 3; j++) {
+        const channel = j === 0 ? tint.r : j === 1 ? tint.g : tint.b;
+        colors[i * 6 + j] = channel * fade * 0.12;
+        colors[i * 6 + 3 + j] = channel * fade;
+      }
     }
     geometry.attributes.position.needsUpdate = true;
     geometry.attributes.color.needsUpdate = true;

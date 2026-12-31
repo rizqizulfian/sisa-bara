@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { batchJoints, withoutShadow } from './batch.js';
 import { createCloth } from './cloth.js';
-import { attackPose } from './hero-attacks.js';
+import { createAttacks } from './hero-attacks.js';
 import { HIP, clamp, clamp01, lerp, outQuad, smooth, vec } from './hero-math.js';
 import { buildArm, buildHead, buildHips, buildLeg, buildShield, buildSword, buildTorso, group, palette } from './hero-model.js';
 import { createGait, hurtPose } from './hero-motion.js';
@@ -75,12 +75,15 @@ export function createHero() {
     off: vec(0.34, 0.14, 0.2), face: vec(0.5, 0, 0.87),
     footR: vec(-0.16, 0.07, -0.08), footL: vec(0.15, 0.07, 0.12),
     twist: 0, lean: 0, drop: 0, look: 0, nod: 0, angry: 0,
+    // Dipakai ayunan: miring samping, putaran pinggul, geser berat badan, putaran badan penuh.
+    bend: 0, hips: 0, push: 0, spin: 0,
   };
   const want = structuredClone(now);
   for (const key in want) if (typeof now[key] === 'object') want[key] = now[key].clone();
 
   let clock = 0;
   const gait = createGait();
+  const attacks = createAttacks();
   let blinkIn = 2;
   let recoil = 0;
   let parried = 0;
@@ -104,6 +107,7 @@ export function createHero() {
     want.look = 0.12;
     want.nod = 0;
     want.angry = 0;
+    want.bend = want.hips = want.push = want.spin = 0;
   }
 
   function tuck(k) {
@@ -128,7 +132,7 @@ export function createHero() {
     last.set(p.x, 0, p.z);
 
     root.position.set(p.x, 0, p.z);
-    root.rotation.y = p.facing;
+    const yaw = root.rotation.y;
     tumble.rotation.set(0, 0, 0);
     tumble.position.y = HIP;
     body.scale.set(1, 1, 1);
@@ -142,8 +146,9 @@ export function createHero() {
 
     if (p.state === 'run') gait(want, p, dt, velocity);
     else if (p.state === 'attack') {
-      attackPose(want, p, tuning);
-      rate = 45;
+      // Busurnya sudah mulus dari pose terakhir, jadi diikuti tanpa jeda.
+      attacks.pose(want, now, p, tuning, yaw);
+      rate = 400;
     } else if (p.state === 'guard') {
       want.off.set(0.07 - recoil * 0.03, 0.34, 0.42 - recoil * 0.14);
       want.face.set(0.02, 0.04, 1);
@@ -210,6 +215,7 @@ export function createHero() {
     }
     if ((p.state === 'run' || p.state === 'guard') && watching) want.look = clamp(bearing - want.twist, -0.8, 0.8);
 
+    if (p.state !== 'attack') now.spin = Math.atan2(Math.sin(now.spin), Math.cos(now.spin));
     const blend = teleported ? 1 : 1 - Math.exp(-dt * rate);
     for (const key in now) {
       if (typeof now[key] === 'number') now[key] = lerp(now[key], want[key], blend);
@@ -226,10 +232,12 @@ export function createHero() {
     const calm = p.state === 'idle' ? 1 : p.state === 'guard' ? 0.4 : 0;
     const breath = Math.sin(clock * 2.3) * calm;
     const { drop, twist, lean } = now;
+    root.rotation.y = p.facing + now.spin;
+    body.position.z = now.push;
     hips.position.y = HIP - drop;
-    hips.rotation.y = twist * 0.35;
+    hips.rotation.y = twist * 0.35 + now.hips;
     chest.position.set(0, HIP + 0.04 - drop + breath * 0.007, lean * 0.05);
-    chest.rotation.set(lean, twist, 0);
+    chest.rotation.set(lean, twist, now.bend);
     chest.scale.z = 1 + breath * 0.02;
 
     neck.rotation.set(now.nod - lean * 0.6, now.look, 0);
@@ -268,6 +276,7 @@ export function createHero() {
       hip.set(side * 0.105, HIP - drop, 0);
       pole.set(side * 0.18, 0, 1);
       target.copy(side < 0 ? now.footR : now.footL);
+      target.z -= now.push;
       const end = solve(leg.thigh, leg.shin, hip, target, pole, 0.4, 0.4);
       leg.foot.position.copy(end);
       leg.foot.rotation.set(Math.max(0, end.y - 0.07) * 1.2, side * 0.18, 0);
@@ -293,5 +302,5 @@ export function createHero() {
     blade.localToWorld(tip.set(0, 0, 1.05));
   }
 
-  return { root, pose, blade, hit, edge, guardHit: () => (recoil = 1), parry: () => (parried = 1) };
+  return { root, pose, blade, hit, edge, cutting: attacks.live, guardHit: () => (recoil = 1), parry: () => (parried = 1) };
 }

@@ -4,7 +4,7 @@ import { createWorld, step, invulnerable, attackShape } from './sim/world.ts';
 import { createStage } from './render/scene.js';
 import { createWarden } from './render/warden.js';
 import { createHero } from './render/hero.js';
-import { CUTS } from './render/hero-attacks.js';
+import { cutDirection } from './render/hero-attacks.js';
 import { createEffects, createTelegraph, createSwordTrail } from './render/fx.js';
 import { createAudio } from './audio.js';
 import { createMusic } from './music.js';
@@ -117,13 +117,6 @@ function flash(color, strength, duration) {
   el.animate([{ opacity: strength }, { opacity: 0 }], { duration, easing: 'ease-out' });
 }
 
-function cutDirection(move, facing) {
-  const [side, up, ahead] = CUTS[move] ?? CUTS.attack;
-  const sin = Math.sin(facing);
-  const cos = Math.cos(facing);
-  return new THREE.Vector3(cos * side + sin * ahead, up, -sin * side + cos * ahead).normalize();
-}
-
 /** Penunjuk di layar: dari sisi mana serangannya datang. */
 function showSource(x, z, color) {
   const { player: p } = world;
@@ -168,7 +161,7 @@ function react(event) {
     fx.sparks(p.x, 1, p.z, 0x9fd8ff, 6);
   } else if (event.type === 'hit') {
     const big = event.move === 'heavy' || event.move === 'attack3';
-    const dir = cutDirection(event.move, p.facing);
+    const dir = cutDirection(new THREE.Vector3(), p.cut, p.facing);
     // Titik kena ada di permukaan boss yang menghadap pemain.
     const x = event.x - Math.sin(p.facing) * 0.75;
     const z = event.z - Math.cos(p.facing) * 0.75;
@@ -402,8 +395,7 @@ function frame(now) {
   warden.pose(b, animDt, p);
   audio.update(world, animDt);
   hero.edge(bladeBase, bladeTip);
-  const swing = p.state === 'attack' ? tuning[p.move] : null;
-  const cutting = Boolean(swing) && p.time >= swing.activeStart - 0.05 && p.time <= swing.activeEnd + 0.07;
+  const cutting = p.state === 'attack' && hero.cutting();
   swordTrail(animDt, cutting, bladeBase, bladeTip, p.move === 'heavy' || p.move === 'attack3' ? 0xffa03c : 0xd8e8ff);
 
   ghostClock -= animDt;
