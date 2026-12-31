@@ -1,4 +1,4 @@
-// Si Pengembara: ksatria muda pembawa bara terakhir. Dianimasikan dengan IK sederhana.
+// Si Pengembara: ksatria berhelm, pembawa bara terakhir. Dianimasikan dengan IK sederhana.
 // Bentuknya di hero-model.js, jalan dan kena pukul di hero-motion.js, pedang di hero-attacks.js.
 import * as THREE from 'three';
 import { batchJoints, withoutShadow } from './batch.js';
@@ -58,15 +58,15 @@ export function createHero() {
   const { sword, blade } = buildSword(arms[0].hand, m);
   const shield = buildShield(chest, m);
 
-  const glow = new THREE.PointLight(0xff8a3c, 0.8, 2.6, 2);
+  const glow = new THREE.PointLight(0xff8a3c, 0.28, 2.2, 2);
   glow.position.set(0, 0.02, 0.62);
   chest.add(glow);
-  const fill = new THREE.PointLight(0xbcd4ff, 2.2, 4, 2);
+  const fill = new THREE.PointLight(0xbcd4ff, 4.2, 4, 2);
   fill.position.set(0.3, 1.9, -0.9);
   root.add(fill);
 
-  withoutShadow(root, [m.gold, m.ember, m.lip, m.white, m.iris, m.pupil, m.field, m.leatherDark]);
-  batchJoints(root, [blade, face.mouth]);
+  withoutShadow(root, [m.bronze, m.ember, m.emblem, m.hollow, m.eye, m.field, m.leatherDark]);
+  batchJoints(root, [blade]);
   const cloth = createCloth(root, chest, m);
 
   // Pose saat ini; dikejar ke pose tujuan supaya perpindahan antar gerak halus.
@@ -84,7 +84,6 @@ export function createHero() {
   let clock = 0;
   const gait = createGait();
   const attacks = createAttacks();
-  let blinkIn = 2;
   let recoil = 0;
   let parried = 0;
   // Arah dorongan saat kena, di ruang badan.
@@ -223,12 +222,12 @@ export function createHero() {
     }
     recoil *= Math.exp(-dt * 9);
     parried *= Math.exp(-dt * 7);
-    apply(p, dt);
+    apply(p);
     root.updateMatrixWorld(true);
     cloth.update(dt, clock, teleported);
   }
 
-  function apply(p, dt) {
+  function apply(p) {
     const calm = p.state === 'idle' ? 1 : p.state === 'guard' ? 0.4 : 0;
     const breath = Math.sin(clock * 2.3) * calm;
     const { drop, twist, lean } = now;
@@ -244,16 +243,9 @@ export function createHero() {
     face.head.rotation.z = Math.sin(clock * 0.7) * 0.03 * calm;
     face.head.rotation.x = breath * 0.015;
 
-    blinkIn -= dt;
-    if (blinkIn < -0.14) blinkIn = 1.6 + Math.random() * 3;
-    const shut = p.state === 'dead' ? 1 : p.state === 'hurt' ? 0.8 : blinkIn < 0 ? 1 : 0;
-    face.eyes.forEach((eye) => (eye.scale.y = 1 - 0.9 * shut));
-    face.brows.forEach((brow, i) => {
-      const side = i ? 1 : -1;
-      brow.rotation.z = side * now.angry * 0.32;
-      brow.position.y = 0.083 - now.angry * 0.011;
-    });
-    face.mouth.scale.set(1 - now.angry * 0.1, p.state === 'hurt' ? 3.5 : 1, 1);
+    // Bara di celah helm: menyala saat bertarung, padam saat tumbang.
+    const heat = p.state === 'dead' ? 1 - clamp01(p.time / 1.2) : 0.45 + now.angry * 0.55 + Math.sin(clock * 5.3) * 0.05;
+    m.eye.color.setRGB(1.5 * heat, 0.5 * heat, 0.13 * heat);
 
     const { shoulder, target, pole, up, hip } = scratch;
     for (const arm of arms) {
