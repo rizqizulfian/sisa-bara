@@ -6,6 +6,7 @@ import { createWarden } from './render/warden.js';
 import { createHero } from './render/hero.js';
 import { createEffects, createTelegraph } from './render/fx.js';
 import { createAudio } from './audio.js';
+import { createMusic } from './music.js';
 import { createInput } from './input.js';
 
 const STEP = 1 / 120;
@@ -44,6 +45,7 @@ scene.add(hero.root, warden.root);
 const fx = createEffects(scene);
 const telegraph = createTelegraph(scene);
 const audio = createAudio();
+const music = createMusic();
 const input = createInput(canvas);
 
 let world = createWorld(tuning);
@@ -266,6 +268,7 @@ function frame(now) {
 
   if (taps.has('panel')) $('panel').hidden = !$('panel').hidden;
   if (taps.has('lock')) lock = !lock;
+  if (taps.has('mute')) call(music.toggleMute() ? 'MUSIK MATI' : 'MUSIK NYALA', '#b8b1a4');
   if (mode !== 'play' && taps.has('confirm')) start();
   else if (taps.has('pause')) pause();
   if (taps.has('retry') && mode !== 'title') {
@@ -298,6 +301,7 @@ function frame(now) {
     }
   }
 
+  music.update(mode, world);
   const { player: p, boss: b } = world;
   const frozen = mode === 'paused' || world.stop > 0;
   const animDt = frozen ? 0 : dt * (world.slow > 0 ? tuning.feel.perfectScale : 1);

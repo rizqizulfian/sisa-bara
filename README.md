@@ -19,6 +19,7 @@ Buka http://127.0.0.1:5173. Ga perlu `npm install`.
 | Shift | lari |
 | Q / Tab | lock-on |
 | T | panel tuning roll |
+| M | musik nyala/mati |
 | Esc | jeda |
 | R | ulang |
 
@@ -40,6 +41,7 @@ panel `T` selagi main.
 
 - `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
 - `src/render/` arena, karakter, efek
+- `src/music.js` musik adaptif: tema judul, lagu boss, lapisan amarah
 - `src/main.js` loop, kamera, HUD
 
 ## Cek

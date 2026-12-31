@@ -14,6 +14,7 @@ export function createInput(canvas) {
     Enter: 'confirm',
     Escape: 'pause',
     KeyT: 'panel',
+    KeyM: 'mute',
   };
 
   addEventListener('keydown', (e) => {
