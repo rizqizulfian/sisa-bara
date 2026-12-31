@@ -14,8 +14,9 @@ Buka http://127.0.0.1:5173. Ga perlu `npm install`.
 | --- | --- |
 | WASD | gerak |
 | Space / klik kanan | roll (tanpa arah = backstep) |
-| J / klik kiri | serang |
-| K (tahan) | tahan perisai |
+| J / klik kiri | serang (sampai 3 kali beruntun) |
+| L | serangan berat |
+| K (tahan) | tahan perisai; angkat pas sapuan mau kena = tangkis |
 | Shift | lari |
 | Q / Tab | lock-on |
 | T | panel tuning roll |
@@ -23,7 +24,8 @@ Buka http://127.0.0.1:5173. Ga perlu `npm install`.
 | Esc | jeda |
 | R | ulang |
 
-Gamepad juga bisa: B roll, RB serang, LB perisai, R3 lock-on.
+Gamepad juga bisa: B roll, RB/X serang, RT/Y berat, LB perisai/tangkis,
+L3 lari, R3 lock-on.
 
 ## Apa yang bikin roll-nya enak
 
@@ -36,6 +38,15 @@ Gamepad juga bisa: B roll, RB serang, LB perisai, R3 lock-on.
 
 Semua angkanya ada di `src/sim/tuning.js`, dan bisa digeser langsung lewat
 panel `T` selagi main.
+
+## Serangan dan perisai
+
+- Kombo: tebas, tebas balik, lalu tusukan penutup.
+- Serangan sesaat setelah roll atau backstep jadi tebasan naik yang menerjang.
+- Serangan berat lambat, tapi cepat bikin boss goyah.
+- Tangkisan cuma berlaku buat sapuan. Hantaman, lompatan, dan ledakan cuma bisa
+  ditahan atau di-roll.
+- Stamina habis saat lari: lepas Shift atau tunggu pulih sedikit.
 
 ## Struktur
 

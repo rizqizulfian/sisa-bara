@@ -24,7 +24,7 @@ function run(world, seconds, input = {}) {
   const events = [];
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
     const once = i === 0;
-    events.push(...step(world, { ...IDLE, ...input, dodge: once && !!input.dodge, attack: once && !!input.attack }, STEP));
+    events.push(...step(world, { ...IDLE, ...input, dodge: once && !!input.dodge, attack: once && !!input.attack, heavy: once && !!input.heavy }, STEP));
   }
   return events.map((e) => e.type);
 }
@@ -131,4 +131,106 @@ test('blocking without enough stamina breaks the guard', () => {
   const events = run(world, 0.2, { guard: true });
   assert.ok(events.includes('guardbreak'), events.join());
   assert.equal(world.player.state, 'hurt');
+});
+
+test('three presses chain into a combo that ends in a thrust', () => {
+  const world = setup();
+  faceOff(world);
+  run(world, 0.5, { attack: true });
+  assert.equal(world.player.move, 'attack');
+  run(world, 0.5, { attack: true });
+  assert.equal(world.player.move, 'attack2');
+  run(world, 1, { attack: true });
+  assert.equal(world.player.move, 'attack3');
+  const { attack, attack2, attack3 } = TUNING;
+  assert.equal(world.boss.hp, TUNING.boss.hp - attack.damage - attack2.damage - attack3.damage);
+});
+
+test('a heavy attack lands late and hard, and two of them stagger', () => {
+  const world = setup();
+  faceOff(world);
+  run(world, 0.4, { heavy: true });
+  assert.equal(world.boss.hp, TUNING.boss.hp);
+  run(world, 0.8);
+  assert.equal(world.boss.hp, TUNING.boss.hp - TUNING.heavy.damage);
+  const events = run(world, 1.2, { heavy: true });
+  assert.ok(events.includes('stagger'), events.join());
+});
+
+test('raising the shield just before a sweep parries it', () => {
+  const world = setup();
+  faceOff(world);
+  startBossAttack(world, 'sweep');
+  run(world, world.boss.windup - 0.08);
+  const events = run(world, 0.3, { guard: true });
+  assert.ok(events.includes('parry'), events.join());
+  assert.equal(world.player.hp, TUNING.player.hp);
+  assert.equal(world.player.stamina, TUNING.player.stamina);
+  assert.ok(world.boss.poise > 0);
+});
+
+test('tapping the shield again right away does not parry', () => {
+  const world = setup();
+  faceOff(world);
+  startBossAttack(world, 'sweep');
+  run(world, world.boss.windup - 0.2, { guard: true });
+  run(world, 0.1);
+  const events = run(world, 0.3, { guard: true });
+  assert.ok(events.includes('block'), events.join());
+  assert.ok(!events.includes('parry'));
+});
+
+test('a slam can be blocked but not parried', () => {
+  const world = setup();
+  faceOff(world);
+  startBossAttack(world, 'slam');
+  run(world, world.boss.windup - 0.08);
+  const events = run(world, 0.3, { guard: true });
+  assert.ok(events.includes('block'), events.join());
+  assert.ok(!events.includes('parry'));
+});
+
+test('an attack just after a roll is still a roll attack, later it is not', () => {
+  const world = setup();
+  const move = { x: 1, z: 0 };
+  run(world, STEP, { dodge: true, move });
+  run(world, TUNING.roll.cancelMove + 0.03, { move });
+  assert.equal(world.player.state, 'run');
+  run(world, STEP, { attack: true, move });
+  assert.equal(world.player.move, 'rollAttack');
+  run(world, 1.5);
+  run(world, STEP, { attack: true });
+  assert.equal(world.player.move, 'attack');
+});
+
+test('a buffered roll keeps its direction after the stick is released', () => {
+  const world = setup();
+  run(world, 0.2, { attack: true });
+  run(world, STEP, { dodge: true, move: { x: 1, z: 0 } });
+  const events = run(world, 0.3);
+  assert.ok(events.includes('roll'), events.join());
+  assert.equal(world.player.dirX, 1);
+});
+
+test('the shield can cut a swing short once it has landed', () => {
+  const world = setup();
+  run(world, 0.2, { attack: true });
+  run(world, 0.25, { guard: true });
+  assert.equal(world.player.state, 'guard');
+});
+
+test('holding sprint on an empty bar still lets stamina come back', () => {
+  const world = setup();
+  world.player.stamina = 1;
+  run(world, 1, { sprint: true, move: { x: 1, z: 0 } });
+  assert.ok(world.player.stamina > 10, `stamina=${world.player.stamina}`);
+  assert.equal(world.player.speed, TUNING.player.runSpeed);
+});
+
+test('a clean hit knocks the player away from the boss', () => {
+  const world = setup();
+  faceOff(world);
+  startBossAttack(world, 'sweep');
+  run(world, 1.1);
+  assert.ok(world.player.z > -1.1, `z=${world.player.z}`);
 });

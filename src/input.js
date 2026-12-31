@@ -9,6 +9,7 @@ export function createInput(canvas) {
   const actions = {
     Space: 'dodge',
     KeyJ: 'attack',
+    KeyL: 'heavy',
     KeyQ: 'lock',
     KeyR: 'retry',
     Enter: 'confirm',
@@ -38,7 +39,7 @@ export function createInput(canvas) {
     if (e.buttons || document.pointerLockElement === canvas) mouseX += e.movementX;
   });
 
-  function read() {
+  function read(dt) {
     let x = (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0);
     let y = (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0) - (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0);
     let sprint = held.has('ShiftLeft') || held.has('ShiftRight');
@@ -53,11 +54,12 @@ export function createInput(canvas) {
         x = lx;
         y = -ly;
       }
-      if (Math.abs(rx) > DEAD_ZONE) turn += rx * 0.045;
+      if (Math.abs(rx) > DEAD_ZONE) turn += rx * 2.7 * dt;
       const down = pad.buttons.map((button) => button.pressed);
       const tapped = (i) => down[i] && !padWas[i];
       if (tapped(1)) pressed.add('dodge');
       if (tapped(5) || tapped(2)) pressed.add('attack');
+      if (tapped(7) || tapped(3)) pressed.add('heavy');
       if (tapped(11)) pressed.add('lock');
       if (tapped(0)) pressed.add('confirm');
       if (tapped(9)) pressed.add('pause');

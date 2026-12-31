@@ -7,6 +7,8 @@ const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const eased = (p, k) => 1 - Math.pow(1 - clamp(p, 0, 1), k);
 const isDodge = (state) => state === 'roll' || state === 'backstep';
 const isFree = (state) => state === 'idle' || state === 'run' || state === 'guard';
+const COMBO = { attack: 'attack2', attack2: 'attack3', attack3: 'attack', rollAttack: 'attack2', heavy: 'attack' };
+const hasDirection = (move) => Math.hypot(move.x, move.z) > 0.2;
 
 export function createWorld(tuning = TUNING, random = Math.random) {
   return {
@@ -28,9 +30,13 @@ export function createWorld(tuning = TUNING, random = Math.random) {
       speed: 0,
       buffered: null,
       hitDone: false,
-      isRollAttack: false,
-      combo: 0,
+      move: 'attack',
+      attackEndAt: -Infinity,
       dodgeAt: -Infinity,
+      dodgeEndAt: -Infinity,
+      guardAt: -Infinity,
+      parryArmed: false,
+      exhausted: false,
     },
     boss: {
       x: 0, z: -4, facing: 0,
@@ -65,8 +71,10 @@ export function step(world, input, dt) {
   }
 
   if (input.attack) p.buffered = { kind: 'attack', at: world.clock };
+  if (input.heavy) p.buffered = { kind: 'heavy', at: world.clock };
   if (input.dodge) {
-    p.buffered = { kind: 'dodge', at: world.clock };
+    // Arah saat dipencet ikut diingat, jadi roll yang antre ga berubah jadi backstep.
+    p.buffered = { kind: 'dodge', at: world.clock, move: { x: input.move.x, z: input.move.z } };
     if (world.clock - world.lastHitAt < 0.25) emit(world, 'late');
   }
 
@@ -115,8 +123,8 @@ function canDodge(world) {
   const { player: p, tuning: t } = world;
   if (isFree(p.state)) return true;
   if (isDodge(p.state)) return p.time >= t[p.state].cancelRoll;
-  if (p.state === 'attack') return p.time >= t.attack.cancelRoll;
-  if (p.state === 'hurt') return p.time >= 0.32;
+  if (p.state === 'attack') return p.time >= t[p.move].cancelRoll;
+  if (p.state === 'hurt') return p.time >= t.hurt.cancelRoll;
   return false;
 }
 
@@ -124,7 +132,7 @@ function canAttack(world) {
   const { player: p, tuning: t } = world;
   if (isFree(p.state)) return true;
   if (isDodge(p.state)) return p.time >= t[p.state].cancelAttack;
-  if (p.state === 'attack') return p.time >= t.attack.cancelAttack;
+  if (p.state === 'attack') return p.time >= t[p.move].cancelAttack;
   return false;
 }
 
@@ -143,8 +151,8 @@ function consumeBuffer(world, input) {
     emit(world, 'nostamina');
     return;
   }
-  if (queued.kind === 'dodge') startDodge(world, input);
-  else startAttack(world, input);
+  if (queued.kind === 'dodge') startDodge(world, hasDirection(input.move) ? input.move : queued.move);
+  else startAttack(world, input, queued.kind);
 }
 
 function spend(world, amount) {
@@ -153,13 +161,13 @@ function spend(world, amount) {
   p.regenWait = world.tuning.player.staminaDelay;
 }
 
-function startDodge(world, input) {
+function startDodge(world, move) {
   const { player: p, tuning: t } = world;
-  const length = Math.hypot(input.move.x, input.move.z);
-  const kind = length > 0.2 ? 'roll' : 'backstep';
+  const length = Math.hypot(move.x, move.z);
+  const kind = hasDirection(move) ? 'roll' : 'backstep';
   if (kind === 'roll') {
-    p.dirX = input.move.x / length;
-    p.dirZ = input.move.z / length;
+    p.dirX = move.x / length;
+    p.dirZ = move.z / length;
     p.facing = Math.atan2(p.dirX, p.dirZ);
   } else {
     p.dirX = -Math.sin(p.facing);
@@ -168,25 +176,36 @@ function startDodge(world, input) {
   p.fromX = p.x;
   p.fromZ = p.z;
   p.dodgeAt = world.clock;
+  p.attackEndAt = -Infinity;
   setState(p, kind);
   spend(world, t[kind].cost);
   emit(world, kind);
 }
 
-function startAttack(world, input) {
+function nextMove(world, kind) {
+  const { player: p, tuning: t } = world;
+  if (kind === 'heavy') return 'heavy';
+  if (isDodge(p.state) || world.clock - p.dodgeEndAt <= t.rollAttack.window) return 'rollAttack';
+  if (p.state === 'attack' || world.clock - p.attackEndAt <= t.comboGrace) return COMBO[p.move];
+  return 'attack';
+}
+
+function startAttack(world, input, kind) {
   const { player: p, boss: b, tuning: t } = world;
-  p.isRollAttack = isDodge(p.state);
-  p.combo = p.state === 'attack' ? (p.combo + 1) % 2 : 0;
-  const dist = Math.hypot(b.x - p.x, b.z - p.z);
-  if (input.lock || dist < t.attack.range + 2.5) {
-    p.facing = Math.atan2(b.x - p.x, b.z - p.z);
-  } else if (Math.hypot(input.move.x, input.move.z) > 0.2) {
+  p.move = nextMove(world, kind);
+  p.dodgeEndAt = -Infinity;
+  const move = t[p.move];
+  const near = Math.hypot(b.x - p.x, b.z - p.z) < move.range + 2.5;
+  // Tanpa lock-on, arah stik menang; bidik otomatis cuma kalau stik diam.
+  if (!input.lock && hasDirection(input.move)) {
     p.facing = Math.atan2(input.move.x, input.move.z);
+  } else if (input.lock || near) {
+    p.facing = Math.atan2(b.x - p.x, b.z - p.z);
   }
   p.hitDone = false;
   setState(p, 'attack');
-  spend(world, t.attack.cost);
-  emit(world, 'swing', { rollAttack: p.isRollAttack });
+  spend(world, move.cost);
+  emit(world, 'swing', { move: p.move, rollAttack: p.move === 'rollAttack' });
 }
 
 function updatePlayer(world, input, dt) {
@@ -198,27 +217,44 @@ function updatePlayer(world, input, dt) {
   const before = p.time;
   p.time += dt;
   p.speed = 0;
-  const moving = Math.hypot(input.move.x, input.move.z) > 0.2;
+  const moving = hasDirection(input.move);
+  const guarding = input.guard && p.stamina > 0;
+  if (!input.sprint || p.stamina >= t.player.sprintResume) p.exhausted = false;
 
   if (isDodge(p.state)) {
     const move = t[p.state];
     const travel = move.distance * (eased(p.time / move.duration, move.ease) - eased(before / move.duration, move.ease));
     moveActor(world, p, p.dirX * travel, p.dirZ * travel, t.player.radius);
-    if (p.time >= move.duration || (p.time >= move.cancelMove && moving)) setState(p, 'idle');
+    if (p.time >= move.duration || (p.time >= move.cancelMove && (moving || guarding))) {
+      p.dodgeEndAt = world.clock;
+      setState(p, 'idle');
+    }
   } else if (p.state === 'attack') {
-    const lunge = p.isRollAttack ? t.rollAttack.lunge : t.attack.lunge;
-    const from = 0.05;
-    const span = t.attack.activeEnd - from;
-    const travel = lunge * (eased((p.time - from) / span, 2) - eased((before - from) / span, 2));
-    const gap = Math.hypot(b.x - p.x, b.z - p.z) - t.boss.radius - t.player.radius;
-    const forward = Math.min(travel, Math.max(0, gap));
-    moveActor(world, p, Math.sin(p.facing) * forward, Math.cos(p.facing) * forward, t.player.radius);
-    if (!p.hitDone && p.time >= t.attack.activeStart && before < t.attack.activeEnd) tryHitBoss(world);
-    if (p.time >= t.attack.duration) setState(p, 'idle');
+    const move = t[p.move];
+    const span = move.activeEnd - move.lungeStart;
+    let travel = move.lunge * (eased((p.time - move.lungeStart) / span, 2) - eased((before - move.lungeStart) / span, 2));
+    // Terjangan berhenti di badan boss, tapi cuma kalau memang mengarah ke sana.
+    if (Math.abs(angleDiff(Math.atan2(b.x - p.x, b.z - p.z), p.facing)) < Math.PI / 2) {
+      const gap = Math.hypot(b.x - p.x, b.z - p.z) - t.boss.radius - t.player.radius;
+      travel = Math.min(travel, Math.max(0, gap));
+    }
+    moveActor(world, p, Math.sin(p.facing) * travel, Math.cos(p.facing) * travel, t.player.radius);
+    if (!p.hitDone && p.time >= move.activeStart && before < move.activeEnd) tryHitBoss(world);
+    if (p.time >= move.duration || (p.time >= move.cancelMove && moving) || (p.time >= move.cancelGuard && guarding)) {
+      p.attackEndAt = world.clock;
+      setState(p, 'idle');
+    }
   } else if (p.state === 'hurt') {
-    if (p.time >= 0.5) setState(p, 'idle');
-  } else if (input.guard && p.stamina > 0) {
-    p.state = 'guard';
+    const { duration, knockback, knockTime } = t.hurt;
+    const travel = knockback * (eased(p.time / knockTime, 2) - eased(before / knockTime, 2));
+    moveActor(world, p, p.dirX * travel, p.dirZ * travel, t.player.radius);
+    if (p.time >= duration) setState(p, 'idle');
+  } else if (guarding) {
+    if (p.state !== 'guard') {
+      setState(p, 'guard');
+      p.parryArmed = world.clock - p.guardAt >= t.guard.parryRearm;
+    }
+    p.guardAt = world.clock;
     if (moving) {
       const length = Math.max(1, Math.hypot(input.move.x, input.move.z));
       const speed = t.guard.moveSpeed;
@@ -229,16 +265,20 @@ function updatePlayer(world, input, dt) {
     p.facing += angleDiff(want, p.facing) * Math.min(1, dt * 16);
   } else {
     if (moving) {
-      const sprinting = input.sprint && p.stamina > 0;
+      const sprinting = input.sprint && p.stamina > 0 && !p.exhausted;
       const speed = sprinting ? t.player.sprintSpeed : t.player.runSpeed;
-      const length = Math.max(1, Math.hypot(input.move.x, input.move.z));
+      const raw = Math.hypot(input.move.x, input.move.z);
+      const length = Math.max(1, raw);
       const mx = input.move.x / length;
       const mz = input.move.z / length;
       moveActor(world, p, mx * speed * dt, mz * speed * dt, t.player.radius);
       const want = input.lock && !sprinting ? Math.atan2(b.x - p.x, b.z - p.z) : Math.atan2(mx, mz);
       p.facing += angleDiff(want, p.facing) * Math.min(1, dt * 16);
-      p.speed = speed;
-      if (sprinting) spend(world, t.player.sprintCost * dt);
+      p.speed = speed * Math.min(1, raw); // stik miring sedikit = jalan pelan
+      if (sprinting) {
+        spend(world, t.player.sprintCost * dt);
+        p.exhausted = p.stamina <= 0;
+      }
       p.state = 'run';
     } else {
       p.state = 'idle';
@@ -257,16 +297,16 @@ function tryHitBoss(world) {
   const { player: p, boss: b, tuning: t } = world;
   if (b.state === 'dead' || b.state === 'air') return;
   const dist = Math.hypot(b.x - p.x, b.z - p.z);
-  if (dist > t.attack.range + t.boss.radius) return;
+  const move = t[p.move];
+  if (dist > move.range + t.boss.radius) return;
   const off = Math.abs(angleDiff(Math.atan2(b.x - p.x, b.z - p.z), p.facing));
-  if (off > (t.attack.arc * Math.PI) / 360) return;
+  if (off > (move.arc * Math.PI) / 360) return;
 
   p.hitDone = true;
-  const base = p.isRollAttack ? t.rollAttack.damage : t.attack.damage;
-  const damage = Math.round(base * (b.state === 'stagger' ? t.boss.staggerBonus : 1));
+  const damage = Math.round(move.damage * (b.state === 'stagger' ? t.boss.staggerBonus : 1));
   b.hp = Math.max(0, b.hp - damage);
   world.stop = t.feel.hitStop;
-  emit(world, 'hit', { damage, x: b.x, z: b.z });
+  emit(world, 'hit', { damage, move: p.move, x: b.x, z: b.z });
 
   if (b.hp <= 0) {
     setState(b, 'dead');
@@ -278,15 +318,18 @@ function tryHitBoss(world) {
     b.enraged = true;
     emit(world, 'enrage');
   }
-  if (b.state !== 'stagger') {
-    b.poise += base;
-    if (b.poise >= t.boss.poise) {
-      b.poise = 0;
-      b.attack = null;
-      setState(b, 'stagger');
-      emit(world, 'stagger');
-    }
-  }
+  addPoise(world, move.poise);
+}
+
+function addPoise(world, amount) {
+  const { boss: b, tuning: t } = world;
+  if (b.state === 'stagger') return;
+  b.poise += amount;
+  if (b.poise < t.boss.poise) return;
+  b.poise = 0;
+  b.attack = null;
+  setState(b, 'stagger');
+  emit(world, 'stagger');
 }
 
 export function startBossAttack(world, name) {
@@ -352,7 +395,8 @@ function resolveBossHit(world) {
 
   b.resolved = true;
   if (blocks(world)) {
-    block(world, BOSS_ATTACKS[b.attack].damage);
+    if (BOSS_ATTACKS[b.attack].parry && p.parryArmed && p.time < t.guard.parryWindow) parry(world);
+    else block(world, BOSS_ATTACKS[b.attack].damage);
     return;
   }
   const damage = BOSS_ATTACKS[b.attack].damage;
@@ -363,7 +407,30 @@ function resolveBossHit(world) {
   if (world.clock - p.dodgeAt < 0.9) emit(world, 'early');
   emit(world, 'hurt', { damage });
   if (p.hp <= 0) die(world);
-  else setState(p, 'hurt');
+  else hurt(world);
+}
+
+// Kena telak: terdorong menjauh dari boss.
+function hurt(world) {
+  const { player: p, boss: b } = world;
+  const dx = p.x - b.x;
+  const dz = p.z - b.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  p.dirX = dx / dist;
+  p.dirZ = dz / dist;
+  p.buffered = null;
+  p.attackEndAt = -Infinity;
+  setState(p, 'hurt');
+}
+
+// Tangkisan pas: ga kena apa-apa, dan keseimbangan boss terkikis banyak.
+function parry(world) {
+  const { player: p, tuning: t } = world;
+  p.parryArmed = false;
+  world.stop = t.feel.parryStop;
+  world.slow = t.feel.parrySlow;
+  emit(world, 'parry');
+  addPoise(world, t.guard.parryPoise);
 }
 
 function die(world) {
@@ -389,10 +456,7 @@ function block(world, power) {
   const broken = p.stamina <= 0;
   emit(world, broken ? 'guardbreak' : 'block', { damage });
   if (p.hp <= 0) die(world);
-  else if (broken) {
-    p.buffered = null;
-    setState(p, 'hurt');
-  }
+  else if (broken) hurt(world);
 }
 
 function chooseAttack(world, dist) {

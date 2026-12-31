@@ -31,6 +31,11 @@ canvas.slow { filter: saturate(.25) contrast(1.15); }
 .boss span { display: block; margin-bottom: 4px; letter-spacing: .08em; text-shadow: 0 1px 3px #000; }
 .boss b { background: #8e2b25; }
 
+#lockon {
+  position: fixed; top: -4px; left: -4px; width: 8px; height: 8px; border-radius: 50%;
+  background: #fff6ea; box-shadow: 0 0 0 2px #0008, 0 0 8px #ffd98a; pointer-events: none;
+}
+
 #call {
   position: fixed; top: 24%; width: 100%; text-align: center; pointer-events: none;
   font-size: 24px; letter-spacing: .22em; text-shadow: 0 2px 8px #000; opacity: 0;

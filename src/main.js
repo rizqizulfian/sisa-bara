@@ -124,8 +124,18 @@ function react(event) {
   } else if (event.type === 'evade') {
     fx.sparks(p.x, 1, p.z, 0x9fd8ff, 6);
   } else if (event.type === 'hit') {
-    fx.sparks(event.x, 1.6, event.z, 0xffc266, 18);
-    shake = Math.max(shake, 0.12);
+    const big = event.move === 'heavy' || event.move === 'attack3';
+    fx.sparks(event.x, 1.6, event.z, 0xffc266, big ? 32 : 18);
+    shake = Math.max(shake, big ? 0.24 : 0.12);
+  } else if (event.type === 'parry') {
+    const x = p.x + Math.sin(p.facing) * 0.6;
+    const z = p.z + Math.cos(p.facing) * 0.6;
+    hero.parry();
+    call('TANGKIS', '#ffe2a3');
+    flash('#ffd98a', 0.6, 350);
+    fx.sparks(x, 1.2, z, 0xfff0c0, 34);
+    fx.ring(x, z, 1.6, 0xffd98a, 0.35);
+    shake = Math.max(shake, 0.2);
   } else if (event.type === 'block' || event.type === 'guardbreak') {
     hero.guardHit();
     fx.sparks(p.x + Math.sin(p.facing) * 0.6, 1.2, p.z + Math.cos(p.facing) * 0.6, 0xffd98a, 22);
@@ -146,6 +156,8 @@ function react(event) {
       fx.ring(shape.x, shape.z, shape.range * 0.7, 0xffd08a, 0.45);
       shake = 0.3;
     }
+  } else if (event.type === 'nostamina') {
+    $('stamina').parentElement.animate([{ outlineColor: '#e0776b', outlineWidth: '3px' }, {}], { duration: 350 });
   } else if (event.type === 'early') call('KECEPETAN', '#e8b15c');
   else if (event.type === 'late') call('TELAT', '#e0776b');
   else if (event.type === 'stagger') call('GOYAH, HAJAR', '#e8c56a');
@@ -197,6 +209,16 @@ function updateCamera(turn, dt) {
   fovKick *= Math.exp(-dt * 7);
   camera.fov = 55 + (calm.matches ? 0 : fovKick);
   camera.updateProjectionMatrix();
+}
+
+const marker = new THREE.Vector3();
+// Titik kecil di badan boss selama lock-on menyala.
+function updateMarker() {
+  const { boss: b } = world;
+  const el = $('lockon');
+  marker.set(b.x, 1.9, b.z).project(camera);
+  el.hidden = !lock || b.state === 'dead' || b.state === 'air' || marker.z > 1;
+  if (!el.hidden) el.style.translate = `${((marker.x + 1) / 2) * innerWidth}px ${((1 - marker.y) / 2) * innerHeight}px`;
 }
 
 function updateHud() {
@@ -259,11 +281,12 @@ let last = performance.now();
 let accumulator = 0;
 let pendingDodge = false;
 let pendingAttack = false;
+let pendingHeavy = false;
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  const controls = input.read();
+  const controls = input.read(dt);
   const { taps } = controls;
 
   if (taps.has('panel')) $('panel').hidden = !$('panel').hidden;
@@ -283,10 +306,11 @@ function frame(now) {
     const move = { x: fx0 * controls.y - fz0 * controls.x, z: fz0 * controls.y + fx0 * controls.x };
     pendingDodge ||= taps.has('dodge');
     pendingAttack ||= taps.has('attack');
+    pendingHeavy ||= taps.has('heavy');
     accumulator += dt;
     while (accumulator >= STEP) {
-      const events = step(world, { move, dodge: pendingDodge, attack: pendingAttack, sprint: controls.sprint, guard: controls.guard, lock }, STEP);
-      pendingDodge = pendingAttack = false;
+      const events = step(world, { move, dodge: pendingDodge, attack: pendingAttack, heavy: pendingHeavy, sprint: controls.sprint, guard: controls.guard, lock }, STEP);
+      pendingDodge = pendingAttack = pendingHeavy = false;
       events.forEach(react);
       accumulator -= STEP;
     }
@@ -322,6 +346,7 @@ function frame(now) {
   fx.update(animDt);
   updateCamera(controls.turn, dt);
   updateHud();
+  updateMarker();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
