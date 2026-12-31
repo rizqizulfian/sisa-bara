@@ -324,15 +324,25 @@ export function createAudio({ context = null } = {}) {
       thump(v, { at: 0.2, from: 130, to: 60, gain: 0.32, length: 0.12 });
       noise(v, { at: 0.21, from: 1800, to: 700, gain: 0.14, length: 0.14 });
     },
-    swing({ rollAttack } = {}) {
+    swing({ move, rollAttack } = {}) {
       const v = voice(0.16, 2.1);
-      const heavy = rollAttack ? 1.3 : 1;
+      // Desing digeser sampai pas dengan saat bilahnya aktif, tiap gerakan beda.
+      v.t += { attack2: -0.02, attack3: 0.1, rollAttack: -0.02, heavy: 0.28 }[move] ?? 0;
+      const heavy = move === 'heavy' ? 1.6 : move === 'attack3' || rollAttack ? 1.3 : 1;
       // Puncak desing pas pedangnya aktif (sekitar 0,2 detik).
       noise(v, { at: 0.1, from: 500 / heavy, peak: 3000 / heavy, to: 900, peakAt: 0.55, q: 2.2, gain: 0.55 * heavy, attack: 0.09, length: 0.22 });
       noise(v, { at: 0.12, type: 'highpass', from: 4000, peak: 7000, to: 4500, gain: 0.08, attack: 0.07, length: 0.17 });
       tone(v, { at: 0.13, from: jitter(2100), to: 1700, gain: 0.025 * heavy, attack: 0.05, length: 0.3 });
       noise(v, { type: 'lowpass', from: 700, to: 250, gain: 0.16, length: 0.1 });
       if (rollAttack) noise(v, { at: 0.08, from: 180, peak: 700, to: 200, gain: 0.3, attack: 0.1, length: 0.28 });
+    },
+    parry() {
+      const v = voice(0.5, 1.7);
+      // Denting tajam dan lonceng pendek: jelas beda dari tangkisan biasa.
+      noise(v, { type: 'highpass', from: 4000, gain: 0.6, attack: 0.001, length: 0.04 });
+      metal(v, { base: 780, gain: 0.16, length: 0.7 });
+      bell(v, { at: 0.02, freq: 1568, gain: 0.14, length: 0.9 });
+      thump(v, { from: 160, to: 60, gain: 0.45, length: 0.16 });
     },
     hit({ damage = 16 } = {}) {
       const heavy = damage >= 24;
