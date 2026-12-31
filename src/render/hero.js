@@ -6,7 +6,7 @@ import { createCloth } from './cloth.js';
 import { attackPose } from './hero-attacks.js';
 import { HIP, clamp, clamp01, lerp, outQuad, smooth, vec } from './hero-math.js';
 import { buildArm, buildHead, buildHips, buildLeg, buildShield, buildSword, buildTorso, group, palette } from './hero-model.js';
-import { createGait, hurtPose } from './hero-motion.js';
+import { createBlow, createGait, guardJolt, hurtPose, takeBlow } from './hero-motion.js';
 
 const SIZE = 1.12;
 const DOWN = vec(0, -1, 0);
@@ -75,18 +75,20 @@ export function createHero() {
     off: vec(0.34, 0.14, 0.2), face: vec(0.5, 0, 0.87),
     footR: vec(-0.16, 0.07, -0.08), footL: vec(0.15, 0.07, 0.12),
     twist: 0, lean: 0, drop: 0, look: 0, nod: 0, angry: 0,
+    // roll/cock = miring dada/kepala; swivel/tip = putar/miring pinggul; shift = geser badan dari tumpuan.
+    roll: 0, cock: 0, swivel: 0, tip: 0, shiftX: 0, shiftZ: 0,
+    yawR: -0.18, yawL: 0.18, pitchR: 0, pitchL: 0,
   };
   const want = structuredClone(now);
   for (const key in want) if (typeof now[key] === 'object') want[key] = now[key].clone();
 
   let clock = 0;
-  const gait = createGait();
+  const gait = createGait(SIZE);
   let recoil = 0;
   let parried = 0;
-  // Arah dorongan saat kena, di ruang badan.
-  const struck = vec(0, 0, -1);
+  let jolt = 0;
+  const blow = createBlow();
   const last = vec();
-  const velocity = vec();
   const scratch = { shoulder: vec(), target: vec(), pole: vec(), up: vec(0, 1, 0), hip: vec() };
 
   function rest() {
@@ -103,6 +105,9 @@ export function createHero() {
     want.look = 0.12;
     want.nod = 0;
     want.angry = 0;
+    want.roll = want.cock = want.swivel = want.tip = want.shiftX = want.shiftZ = 0;
+    want.yawR = -0.18;
+    want.yawL = 0.18;
   }
 
   function tuck(k) {
@@ -123,7 +128,7 @@ export function createHero() {
     clock += dt;
     const moved = Math.hypot(p.x - last.x, p.z - last.z);
     const teleported = moved > 2;
-    if (dt > 0) velocity.set(p.x - last.x, 0, p.z - last.z).divideScalar(dt);
+    gait.track(p, p.x - last.x, p.z - last.z, dt, teleported);
     last.set(p.x, 0, p.z);
 
     root.position.set(p.x, 0, p.z);
@@ -139,24 +144,26 @@ export function createHero() {
     const bearing = Math.atan2(Math.sin(toBoss), Math.cos(toBoss));
     const watching = boss && boss.state !== 'dead' && Math.abs(bearing) < 2;
 
-    if (p.state === 'run') gait(want, p, dt, velocity);
+    if (p.state === 'run') rate = gait.stroll(want, dt);
     else if (p.state === 'attack') {
       attackPose(want, p, tuning);
       rate = 45;
     } else if (p.state === 'guard') {
-      want.off.set(0.07 - recoil * 0.03, 0.34, 0.42 - recoil * 0.14);
+      want.off.set(0.07, 0.34, 0.42);
       want.face.set(0.02, 0.04, 1);
       want.hand.set(-0.42, 0.12, -0.04);
       want.aim.set(-0.35, 0.25, 0.9);
       want.footR.set(-0.21, 0.07, -0.24);
       want.footL.set(0.17, 0.07, 0.22);
       want.twist = -0.18;
-      want.lean = 0.16 - recoil * 0.3;
-      want.drop = 0.14 + recoil * 0.04;
+      want.lean = 0.16;
+      want.drop = 0.14;
       want.nod = 0.14;
       want.look = 0;
       want.angry = 0.8;
       rate = 26;
+      gait.prowl(want);
+      if (recoil > 0.02) guardJolt(want, blow, recoil);
       // Tangkisan: perisai disentak keluar, lawan terpental.
       if (parried > 0.05) {
         want.off.set(0.07 + 0.36 * parried, 0.34 + 0.16 * parried, 0.42);
@@ -185,8 +192,8 @@ export function createHero() {
       want.lean = 0.3 * hop;
       want.look = 0;
     } else if (p.state === 'hurt') {
-      hurtPose(want, tumble, p, tuning, struck);
-      rate = 28;
+      hurtPose(want, p, tuning, blow);
+      rate = 30;
     } else if (p.state === 'dead') {
       // Jatuh berlutut dulu, baru rebah.
       const kneel = smooth(p.time / 0.45);
@@ -207,31 +214,40 @@ export function createHero() {
       want.look = clamp(bearing, -0.8, 0.8);
       want.angry = 0.35;
     }
+    if (p.state === 'idle') gait.settle(want);
     if ((p.state === 'run' || p.state === 'guard') && watching) want.look = clamp(bearing - want.twist, -0.8, 0.8);
 
-    const blend = teleported ? 1 : 1 - Math.exp(-dt * rate);
+    const stepping = p.state === 'idle' || p.state === 'run' || p.state === 'guard' || p.state === 'hurt';
+    want.pitchR = Math.max(0, want.footR.y - 0.07) * 1.2;
+    want.pitchL = Math.max(0, want.footL.y - 0.07) * 1.2;
+    // `jolt`: pose kena langsung kelihatan di jeda hit-stop, tak menunggu waktunya jalan lagi.
+    const blend = teleported ? 1 : Math.max(jolt, 1 - Math.exp(-dt * rate));
     for (const key in now) {
       if (typeof now[key] === 'number') now[key] = lerp(now[key], want[key], blend);
       else now[key].lerp(want[key], blend);
     }
-    recoil *= Math.exp(-dt * 9);
+    if (stepping) gait.feet(now, want, p, dt);
+    else gait.release();
+    recoil *= Math.exp(-dt * 5.5);
     parried *= Math.exp(-dt * 7);
     apply(p);
     root.updateMatrixWorld(true);
-    cloth.update(dt, clock, teleported);
+    cloth.update(jolt ? Math.max(dt, 1 / 60) : dt, clock, teleported);
+    jolt = 0;
   }
 
   function apply(p) {
     const calm = p.state === 'idle' ? 1 : p.state === 'guard' ? 0.4 : 0;
     const breath = Math.sin(clock * 2.3) * calm;
-    const { drop, twist, lean } = now;
-    hips.position.y = HIP - drop;
-    hips.rotation.y = twist * 0.35;
-    chest.position.set(0, HIP + 0.04 - drop + breath * 0.007, lean * 0.05);
-    chest.rotation.set(lean, twist, 0);
+    const { drop, twist, lean, roll, tip, shiftX, shiftZ } = now;
+    const hipYaw = twist * 0.35 + now.swivel;
+    hips.position.set(shiftX, HIP - drop, shiftZ);
+    hips.rotation.set(0, hipYaw, tip);
+    chest.position.set(shiftX, HIP + 0.04 - drop + breath * 0.007, shiftZ + lean * 0.05);
+    chest.rotation.set(lean, twist, roll);
     chest.scale.z = 1 + breath * 0.02;
 
-    neck.rotation.set(now.nod - lean * 0.6, now.look, 0);
+    neck.rotation.set(now.nod - lean * 0.6, now.look, now.cock - roll * 0.5);
     face.head.rotation.z = Math.sin(clock * 0.7) * 0.03 * calm;
     face.head.rotation.x = breath * 0.015;
 
@@ -257,26 +273,40 @@ export function createHero() {
 
     for (const leg of legs) {
       const { side } = leg;
-      hip.set(side * 0.105, HIP - drop, 0);
-      pole.set(side * 0.18, 0, 1);
+      const yaw = side < 0 ? now.yawR : now.yawL;
+      const knee = hipYaw * 0.4 + yaw * 0.6;
+      hip.set(shiftX + side * 0.105 * Math.cos(hipYaw), HIP - drop + side * 0.105 * Math.sin(tip), shiftZ - side * 0.105 * Math.sin(hipYaw));
+      pole.set(Math.sin(knee), 0, Math.cos(knee));
       target.copy(side < 0 ? now.footR : now.footL);
       const end = solve(leg.thigh, leg.shin, hip, target, pole, 0.4, 0.4);
       leg.foot.position.copy(end);
-      leg.foot.rotation.set(Math.max(0, end.y - 0.07) * 1.2, side * 0.18, 0);
+      leg.foot.rotation.set(side < 0 ? now.pitchR : now.pitchL, yaw, 0);
     }
 
     // Ujung tunik terdorong oleh paha.
-    const front = Math.max(0, now.footR.z, now.footL.z);
-    const back = Math.max(0, -now.footR.z, -now.footL.z);
+    const sin = Math.sin(hipYaw);
+    const cos = Math.cos(hipYaw);
+    const aheadR = (now.footR.x - shiftX) * sin + (now.footR.z - shiftZ) * cos;
+    const aheadL = (now.footL.x - shiftX) * sin + (now.footL.z - shiftZ) * cos;
+    const front = Math.max(0, aheadR, aheadL);
+    const back = Math.max(0, -aheadR, -aheadL);
     for (const { hinge, angle } of flaps) {
       const push = Math.cos(angle) > 0.5 ? front : Math.cos(angle) < -0.5 ? back : 0;
       hinge.rotation.x = -0.08 - push * 1.5 - drop * 1.2;
     }
   }
 
-  // Arah datangnya pukulan di ruang dunia; badan terdorong menjauhinya.
-  function hit(dirX, dirZ, facing) {
-    struck.set(dirX * Math.cos(facing) - dirZ * Math.sin(facing), 0, dirX * Math.sin(facing) + dirZ * Math.cos(facing)).normalize();
+  /** Kena telak. (dirX, dirZ) = dari penyerang ke pemain, di ruang dunia. */
+  function hit(dirX, dirZ, facing, attack) {
+    takeBlow(blow, dirX, dirZ, facing, attack, false);
+    jolt = 0.5;
+  }
+
+  /** Tertahan perisai; `broken` kalau perisainya jebol. */
+  function guardHit(dirX, dirZ, facing, attack, broken) {
+    takeBlow(blow, dirX, dirZ, facing, attack, broken);
+    recoil = 1;
+    jolt = 0.4;
   }
 
   /** Pangkal dan ujung bilah di ruang dunia, buat jejak tebasan. */
@@ -285,5 +315,5 @@ export function createHero() {
     blade.localToWorld(tip.set(0, 0, 1.05));
   }
 
-  return { root, pose, blade, hit, edge, guardHit: () => (recoil = 1), parry: () => (parried = 1) };
+  return { root, pose, blade, hit, guardHit, edge, parry: () => (parried = 1) };
 }

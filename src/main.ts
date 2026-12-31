@@ -209,8 +209,8 @@ function react(event: GameEvent) {
     fx.ring(x, z, 1.6, 0xffd98a, 0.35);
     shake = Math.max(shake, 0.2);
   } else if (event.type === 'block' || event.type === 'guardbreak') {
-    hero.guardHit();
     const push = struckFrom();
+    hero.guardHit(push.x, push.z, p.facing, b.attack, event.type === 'guardbreak');
     // Percikan mental balik ke arah penyerang.
     fx.spray(p.x - push.x * 0.55, 1.2, p.z - push.z * 0.55, { x: -push.x, y: 0.3, z: -push.z }, 0xffd98a, 22);
     showSource(push.origin.x, push.origin.z, '#ffd98a');
@@ -220,7 +220,7 @@ function react(event: GameEvent) {
   } else if (event.type === 'hurt') {
     flash('#c0201a', 0.9, 450);
     const push = struckFrom();
-    hero.hit(push.x, push.z, p.facing);
+    hero.hit(push.x, push.z, p.facing, b.attack);
     fx.cut(p.x, 1.15, p.z, { x: -push.z, y: -0.35, z: push.x }, 0xff5a48, 1.3);
     fx.spray(p.x, 1.1, p.z, { x: push.x, y: 0.2, z: push.z }, 0xff5a48, 20);
     showSource(push.origin.x, push.origin.z, '#ff3b30');
