@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { TUNING } from './sim/tuning.js';
-import { createWorld, step, invulnerable, attackShape } from './sim/world.js';
+import { TUNING } from './sim/tuning.ts';
+import { createWorld, step, invulnerable, attackShape } from './sim/world.ts';
 import { createStage } from './render/scene.js';
 import { createWarden } from './render/warden.js';
 import { createHero } from './render/hero.js';

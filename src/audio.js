@@ -1,7 +1,7 @@
 // Semua suara disintesis, jadi ga ada file aset.
 // Tiap efek disusun dari beberapa lapis (badan, serangan, ekor) dengan sedikit acak,
 // lalu lewat gema arena dan limiter.
-import { BOSS_ATTACKS } from './sim/tuning.js';
+import { BOSS_ATTACKS } from './sim/tuning.ts';
 
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 const jitter = (value, amount = 0.06) => value * rand(1 - amount, 1 + amount);

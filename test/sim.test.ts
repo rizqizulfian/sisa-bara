@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TUNING } from '../src/sim/tuning.js';
-import { createWorld, step, startBossAttack } from '../src/sim/world.js';
+import { TUNING } from '../src/sim/tuning.ts';
+import type { Input, Tuning, World } from '../src/sim/types.ts';
+import { createWorld, step, startBossAttack } from '../src/sim/world.ts';
 
 const STEP = 1 / 120;
-const IDLE = { move: { x: 0, z: 0 }, dodge: false, attack: false, sprint: false, lock: false };
+const IDLE: Input = { move: { x: 0, z: 0 }, dodge: false, attack: false, heavy: false, sprint: false, guard: false, lock: false };
 
 // Boss diam kecuali tes yang nyuruh menyerang.
-function setup(change = () => {}) {
+function setup(change: (tuning: Tuning) => void = () => {}) {
   const tuning = structuredClone(TUNING);
   change(tuning);
   const world = createWorld(tuning, () => 0);
@@ -15,12 +16,12 @@ function setup(change = () => {}) {
   return world;
 }
 
-function faceOff(world) {
+function faceOff(world: World) {
   Object.assign(world.player, { x: 0, z: -1.5, facing: Math.PI });
   Object.assign(world.boss, { x: 0, z: -4, facing: 0 });
 }
 
-function run(world, seconds, input = {}) {
+function run(world: World, seconds: number, input: Partial<Input> = {}) {
   const events = [];
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
     const once = i === 0;

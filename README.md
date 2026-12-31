@@ -2,7 +2,7 @@
 
 MVP game soulslike 3D di browser. Satu arena, satu boss (Penjaga Abu), fokusnya
 di dodge roll yang enak dipakai. Semua karakter, suara, dan arena dibuat dari
-kode, ga ada aset pihak ketiga selain Three.js (MIT, di `vendor/three`).
+kode, ga ada aset pihak ketiga selain Three.js (MIT). Dibangun dengan Vite dan TypeScript.
 
 ## Main
 
@@ -10,9 +10,10 @@ Online: https://rizqizulfian.github.io/sisa-bara/
 
 Atau di laptop sendiri:
 
+    npm install
     npm start
 
-Buka http://127.0.0.1:5173. Ga perlu `npm install`.
+Buka http://127.0.0.1:5173. Halamannya ikut berubah begitu kode disimpan.
 
 | Tombol | Aksi |
 | --- | --- |
@@ -40,7 +41,7 @@ L3 lari, R3 lock-on.
 - Roll pas senjata mau kena = SEMPURNA: waktu melambat, stamina balik.
 - Kena setelah roll = dikasih tahu "KECEPETAN" atau "TELAT".
 
-Semua angkanya ada di `src/sim/tuning.js`, dan bisa digeser langsung lewat
+Semua angkanya ada di `src/sim/tuning.ts`, dan bisa digeser langsung lewat
 panel `T` selagi main.
 
 ## Serangan dan perisai
@@ -54,7 +55,7 @@ panel `T` selagi main.
 
 ## Struktur
 
-- `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
+- `src/sim/` aturan main dalam TypeScript, tanpa grafis, dites di GitHub Actions
 - `src/render/` arena, karakter, efek
   (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.js`)
 - `src/music.js` musik adaptif: tema judul, lagu boss, lapisan amarah
@@ -62,4 +63,7 @@ panel `T` selagi main.
 
 ## Cek
 
-Tiap push, GitHub Actions menjalankan cek sintaks dan `npm test`.
+Tiap push, GitHub Actions menjalankan cek tipe, `npm test`, dan build. Push ke
+`main` yang lolos langsung tayang di situs online.
+
+Tampilan (`src/render/`), suara, dan loop masih JavaScript, dipindah bertahap.

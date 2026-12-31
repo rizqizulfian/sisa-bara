@@ -1,16 +1,20 @@
 // Aturan permainan tanpa rendering, supaya bisa dites di Node.
 // Sudut hadap: 0 = +z, maju = (sin, cos).
-import { TUNING, BOSS_ATTACKS } from './tuning.js';
+import { TUNING, BOSS_ATTACKS } from './tuning.ts';
+import type {
+  AttackName, Buffered, DodgeState, EventData, EventName, FreeState, GameEvent, HitShape, Input, MoveName, PlayerState, Point, Tuning, World,
+} from './types.ts';
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
-const eased = (p, k) => 1 - Math.pow(1 - clamp(p, 0, 1), k);
-const isDodge = (state) => state === 'roll' || state === 'backstep';
-const isFree = (state) => state === 'idle' || state === 'run' || state === 'guard';
-const COMBO = { attack: 'attack2', attack2: 'attack3', attack3: 'attack', rollAttack: 'attack2', heavy: 'attack' };
-const hasDirection = (move) => Math.hypot(move.x, move.z) > 0.2;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const eased = (p: number, k: number) => 1 - Math.pow(1 - clamp(p, 0, 1), k);
+const isDodge = (state: PlayerState): state is DodgeState => state === 'roll' || state === 'backstep';
+const isFree = (state: PlayerState): state is FreeState => state === 'idle' || state === 'run' || state === 'guard';
+const COMBO: Record<MoveName, MoveName> = { attack: 'attack2', attack2: 'attack3', attack3: 'attack', rollAttack: 'attack2', heavy: 'attack' };
+type AttackKind = Exclude<Buffered['kind'], 'dodge'>;
+const hasDirection = (move: Point) => Math.hypot(move.x, move.z) > 0.2;
 
-export function createWorld(tuning = TUNING, random = Math.random) {
+export function createWorld(tuning: Tuning = TUNING, random: () => number = Math.random): World {
   return {
     tuning,
     random,
@@ -51,7 +55,7 @@ export function createWorld(tuning = TUNING, random = Math.random) {
   };
 }
 
-export function invulnerable(world) {
+export function invulnerable(world: World): boolean {
   const p = world.player;
   if (p.state === 'hurt' || p.state === 'dead') return true;
   if (!isDodge(p.state)) return false;
@@ -59,7 +63,7 @@ export function invulnerable(world) {
   return p.time >= move.iframeStart && p.time < move.iframeEnd;
 }
 
-export function step(world, input, dt) {
+export function step(world: World, input: Input, dt: number): GameEvent[] {
   world.events = [];
   const p = world.player;
   if (world.result) {
@@ -99,16 +103,16 @@ export function step(world, input, dt) {
   return world.events;
 }
 
-function emit(world, type, data = {}) {
+function emit(world: World, type: EventName, data: EventData = {}) {
   world.events.push({ type, ...data });
 }
 
-function setState(actor, state) {
+function setState<S extends string>(actor: { state: S; time: number }, state: NoInfer<S>) {
   actor.state = state;
   actor.time = 0;
 }
 
-function moveActor(world, actor, dx, dz, radius) {
+function moveActor(world: World, actor: Point, dx: number, dz: number, radius: number) {
   actor.x += dx;
   actor.z += dz;
   const limit = world.tuning.arena.radius - radius;
@@ -119,7 +123,7 @@ function moveActor(world, actor, dx, dz, radius) {
   }
 }
 
-function canDodge(world) {
+function canDodge(world: World) {
   const { player: p, tuning: t } = world;
   if (isFree(p.state)) return true;
   if (isDodge(p.state)) return p.time >= t[p.state].cancelRoll;
@@ -128,7 +132,7 @@ function canDodge(world) {
   return false;
 }
 
-function canAttack(world) {
+function canAttack(world: World) {
   const { player: p, tuning: t } = world;
   if (isFree(p.state)) return true;
   if (isDodge(p.state)) return p.time >= t[p.state].cancelAttack;
@@ -136,7 +140,7 @@ function canAttack(world) {
   return false;
 }
 
-function consumeBuffer(world, input) {
+function consumeBuffer(world: World, input: Input) {
   const { player: p, tuning: t } = world;
   const queued = p.buffered;
   if (!queued) return;
@@ -155,13 +159,13 @@ function consumeBuffer(world, input) {
   else startAttack(world, input, queued.kind);
 }
 
-function spend(world, amount) {
+function spend(world: World, amount: number) {
   const p = world.player;
   p.stamina = Math.max(0, p.stamina - amount);
   p.regenWait = world.tuning.player.staminaDelay;
 }
 
-function startDodge(world, move) {
+function startDodge(world: World, move: Point) {
   const { player: p, tuning: t } = world;
   const length = Math.hypot(move.x, move.z);
   const kind = hasDirection(move) ? 'roll' : 'backstep';
@@ -182,7 +186,7 @@ function startDodge(world, move) {
   emit(world, kind);
 }
 
-function nextMove(world, kind) {
+function nextMove(world: World, kind: AttackKind): MoveName {
   const { player: p, tuning: t } = world;
   if (kind === 'heavy') return 'heavy';
   if (isDodge(p.state) || world.clock - p.dodgeEndAt <= t.rollAttack.window) return 'rollAttack';
@@ -190,7 +194,7 @@ function nextMove(world, kind) {
   return 'attack';
 }
 
-function startAttack(world, input, kind) {
+function startAttack(world: World, input: Input, kind: AttackKind) {
   const { player: p, boss: b, tuning: t } = world;
   p.move = nextMove(world, kind);
   p.dodgeEndAt = -Infinity;
@@ -208,7 +212,7 @@ function startAttack(world, input, kind) {
   emit(world, 'swing', { move: p.move, rollAttack: p.move === 'rollAttack' });
 }
 
-function updatePlayer(world, input, dt) {
+function updatePlayer(world: World, input: Input, dt: number) {
   const { player: p, boss: b, tuning: t } = world;
   if (p.state === 'dead') return;
 
@@ -293,7 +297,7 @@ function updatePlayer(world, input, dt) {
   }
 }
 
-function tryHitBoss(world) {
+function tryHitBoss(world: World) {
   const { player: p, boss: b, tuning: t } = world;
   if (b.state === 'dead' || b.state === 'air') return;
   const dist = Math.hypot(b.x - p.x, b.z - p.z);
@@ -321,7 +325,7 @@ function tryHitBoss(world) {
   addPoise(world, move.poise);
 }
 
-function addPoise(world, amount) {
+function addPoise(world: World, amount: number) {
   const { boss: b, tuning: t } = world;
   if (b.state === 'stagger') return;
   b.poise += amount;
@@ -332,7 +336,7 @@ function addPoise(world, amount) {
   emit(world, 'stagger');
 }
 
-export function startBossAttack(world, name) {
+export function startBossAttack(world: World, name: AttackName) {
   const { boss: b, player: p } = world;
   const attack = BOSS_ATTACKS[name];
   b.attack = name;
@@ -348,7 +352,7 @@ export function startBossAttack(world, name) {
   emit(world, 'windup', { attack: name });
 }
 
-export function attackShape(world) {
+export function attackShape(world: World): HitShape | null {
   const b = world.boss;
   if (!b.attack) return null;
   const attack = BOSS_ATTACKS[b.attack];
@@ -356,12 +360,12 @@ export function attackShape(world) {
     return { shape: 'arc', x: b.x, z: b.z, range: attack.range, arc: (attack.arc * Math.PI) / 180, facing: b.facing };
   }
   const centre = b.attack === 'leap' && b.state !== 'active'
-    ? b.leapTo
+    ? b.leapTo!
     : { x: b.x + Math.sin(b.facing) * attack.offset, z: b.z + Math.cos(b.facing) * attack.offset };
   return { shape: 'circle', x: centre.x, z: centre.z, range: attack.range };
 }
 
-function inShape(shape, x, z, radius) {
+function inShape(shape: HitShape, x: number, z: number, radius: number) {
   const dx = x - shape.x;
   const dz = z - shape.z;
   const dist = Math.hypot(dx, dz);
@@ -370,10 +374,10 @@ function inShape(shape, x, z, radius) {
   return Math.abs(angleDiff(Math.atan2(dx, dz), shape.facing)) <= shape.arc / 2;
 }
 
-function resolveBossHit(world) {
+function resolveBossHit(world: World) {
   const { player: p, boss: b, tuning: t } = world;
-  if (b.resolved || p.state === 'dead') return;
-  const shape = attackShape(world);
+  if (b.resolved || !b.attack || p.state === 'dead') return;
+  const shape = attackShape(world)!;
   const safe = invulnerable(world);
 
   if (b.time === 0 && safe && isDodge(p.state) && p.time <= t.feel.perfectWindow &&
@@ -411,7 +415,7 @@ function resolveBossHit(world) {
 }
 
 // Kena telak: terdorong menjauh dari boss.
-function hurt(world) {
+function hurt(world: World) {
   const { player: p, boss: b } = world;
   const dx = p.x - b.x;
   const dz = p.z - b.z;
@@ -424,7 +428,7 @@ function hurt(world) {
 }
 
 // Tangkisan pas: ga kena apa-apa, dan keseimbangan boss terkikis banyak.
-function parry(world) {
+function parry(world: World) {
   const { player: p, tuning: t } = world;
   p.parryArmed = false;
   world.stop = t.feel.parryStop;
@@ -433,13 +437,13 @@ function parry(world) {
   addPoise(world, t.guard.parryPoise);
 }
 
-function die(world) {
+function die(world: World) {
   setState(world.player, 'dead');
   world.result = 'lost';
   emit(world, 'death');
 }
 
-function blocks(world) {
+function blocks(world: World) {
   const { player: p, boss: b, tuning: t } = world;
   if (p.state !== 'guard') return false;
   const off = Math.abs(angleDiff(Math.atan2(b.x - p.x, b.z - p.z), p.facing));
@@ -447,7 +451,7 @@ function blocks(world) {
 }
 
 // Tangkisan: sebagian kecil damage tembus. Stamina habis = perisai jebol.
-function block(world, power) {
+function block(world: World, power: number) {
   const { player: p, tuning: t } = world;
   const damage = Math.round(power * t.guard.damageScale);
   p.hp = Math.max(0, p.hp - damage);
@@ -459,14 +463,14 @@ function block(world, power) {
   else if (broken) hurt(world);
 }
 
-function chooseAttack(world, dist) {
+function chooseAttack(world: World, dist: number): AttackName {
   if (dist > 6.5) return 'leap';
-  const pool = ['sweep', 'sweep', 'slam', 'slam', 'combo1', 'combo1'];
+  const pool: AttackName[] = ['sweep', 'sweep', 'slam', 'slam', 'combo1', 'combo1'];
   if (world.boss.enraged) pool.push('nova', 'nova', 'leap');
   return pool[Math.floor(world.random() * pool.length)];
 }
 
-function updateBoss(world, realDt) {
+function updateBoss(world: World, realDt: number) {
   const { boss: b, player: p, tuning: t } = world;
   if (b.state === 'dead' || world.result) return;
   const dt = realDt * (b.enraged ? 1.15 : 1);
@@ -476,10 +480,10 @@ function updateBoss(world, realDt) {
   const dx = p.x - b.x;
   const dz = p.z - b.z;
   const dist = Math.hypot(dx, dz);
-  const turn = (rate) => {
+  const turn = (rate: number) => {
     b.facing += clamp(angleDiff(Math.atan2(dx, dz), b.facing), -rate * dt, rate * dt);
   };
-  const advance = (speed) => {
+  const advance = (speed: number) => {
     const travel = Math.min(speed * dt, Math.max(0, dist - t.boss.radius - t.player.radius - 0.4));
     moveActor(world, b, Math.sin(b.facing) * travel, Math.cos(b.facing) * travel, t.boss.radius);
   };
@@ -506,7 +510,8 @@ function updateBoss(world, realDt) {
     return;
   }
 
-  const attack = BOSS_ATTACKS[b.attack];
+  // Di luar idle, approach, dan stagger, boss selalu punya serangan.
+  const attack = BOSS_ATTACKS[b.attack!];
   if (b.state === 'windup') {
     // Berhenti membidik sesaat sebelum menyerang, jadi roll-nya ada artinya.
     if (b.time < b.windup - 0.18 && b.attack !== 'leap') turn(b.attack === 'combo2' ? 5 : 3.2);
@@ -516,17 +521,19 @@ function updateBoss(world, realDt) {
         setState(b, 'air');
       } else {
         setState(b, 'active');
-        emit(world, 'strike', { attack: b.attack });
+        emit(world, 'strike', { attack: b.attack! });
         resolveBossHit(world);
       }
     }
   } else if (b.state === 'air') {
-    const k = clamp(b.time / attack.air, 0, 1);
-    b.x = b.leapFrom.x + (b.leapTo.x - b.leapFrom.x) * k;
-    b.z = b.leapFrom.z + (b.leapTo.z - b.leapFrom.z) * k;
-    if (b.time >= attack.air) {
+    const k = clamp(b.time / attack.air!, 0, 1);
+    const from = b.leapFrom!;
+    const to = b.leapTo!;
+    b.x = from.x + (to.x - from.x) * k;
+    b.z = from.z + (to.z - from.z) * k;
+    if (b.time >= attack.air!) {
       setState(b, 'active');
-      emit(world, 'strike', { attack: b.attack });
+      emit(world, 'strike', { attack: b.attack! });
       resolveBossHit(world);
     }
   } else if (b.state === 'active') {
@@ -545,7 +552,7 @@ function updateBoss(world, realDt) {
 }
 
 // Saat roll, badan boss bisa ditembus.
-function separate(world) {
+function separate(world: World) {
   const { player: p, boss: b, tuning: t } = world;
   if (isDodge(p.state) || b.state === 'air' || b.state === 'dead') return;
   const dx = p.x - b.x;

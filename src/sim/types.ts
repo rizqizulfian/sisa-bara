@@ -1,0 +1,110 @@
+import type { TUNING } from './tuning.ts';
+
+export type Tuning = typeof TUNING;
+
+export type PlayerState = 'idle' | 'run' | 'guard' | 'roll' | 'backstep' | 'attack' | 'hurt' | 'dead';
+export type DodgeState = 'roll' | 'backstep';
+export type FreeState = 'idle' | 'run' | 'guard';
+export type MoveName = 'attack' | 'attack2' | 'attack3' | 'rollAttack' | 'heavy';
+
+export type BossState = 'idle' | 'approach' | 'windup' | 'air' | 'active' | 'recovery' | 'stagger' | 'dead';
+export type AttackName = 'sweep' | 'slam' | 'combo1' | 'combo2' | 'leap' | 'nova';
+
+interface BossAttackTiming {
+  windup: number;
+  active: number;
+  recovery: number;
+  damage: number;
+  range: number;
+  air?: number;
+  parry?: boolean;
+  next?: AttackName;
+}
+export type BossAttack = BossAttackTiming & ({ shape: 'arc'; arc: number } | { shape: 'circle'; offset: number });
+
+export interface Point {
+  x: number;
+  z: number;
+}
+
+export type HitShape =
+  | { shape: 'arc'; x: number; z: number; range: number; arc: number; facing: number }
+  | { shape: 'circle'; x: number; z: number; range: number };
+
+export interface Input {
+  move: Point;
+  dodge: boolean;
+  attack: boolean;
+  heavy: boolean;
+  sprint: boolean;
+  guard: boolean;
+  lock: boolean;
+}
+
+export type Buffered = { kind: 'attack' | 'heavy'; at: number } | { kind: 'dodge'; at: number; move: Point };
+
+export interface Player extends Point {
+  facing: number;
+  hp: number;
+  stamina: number;
+  regenWait: number;
+  state: PlayerState;
+  time: number;
+  dirX: number;
+  dirZ: number;
+  fromX: number;
+  fromZ: number;
+  speed: number;
+  buffered: Buffered | null;
+  hitDone: boolean;
+  move: MoveName;
+  attackEndAt: number;
+  dodgeAt: number;
+  dodgeEndAt: number;
+  guardAt: number;
+  parryArmed: boolean;
+  exhausted: boolean;
+}
+
+export interface Boss extends Point {
+  facing: number;
+  hp: number;
+  poise: number;
+  state: BossState;
+  time: number;
+  wait: number;
+  attack: AttackName | null;
+  windup: number;
+  resolved: boolean;
+  evaded: boolean;
+  leapFrom: Point | null;
+  leapTo: Point | null;
+  enraged: boolean;
+}
+
+export type EventName =
+  | 'roll' | 'backstep' | 'swing' | 'hit' | 'perfect' | 'evade' | 'parry' | 'block' | 'guardbreak'
+  | 'hurt' | 'early' | 'late' | 'nostamina' | 'windup' | 'strike' | 'stagger' | 'enrage' | 'death' | 'win';
+
+export interface EventData {
+  move?: MoveName;
+  rollAttack?: boolean;
+  attack?: AttackName;
+  damage?: number;
+  x?: number;
+  z?: number;
+}
+export type GameEvent = EventData & { type: EventName };
+
+export interface World {
+  tuning: Tuning;
+  random: () => number;
+  clock: number;
+  stop: number;
+  slow: number;
+  result: 'won' | 'lost' | null;
+  events: GameEvent[];
+  lastHitAt: number;
+  player: Player;
+  boss: Boss;
+}

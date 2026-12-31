@@ -3,7 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "python3 -m http.server 5173 --bind 127.0.0.1",
-    "test": "node --test"
+    "start": "vite",
+    "build": "vite build",
+    "typecheck": "tsc",
+    "test": "node --test test/sim.test.ts"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }

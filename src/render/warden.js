@@ -2,7 +2,7 @@
 // jadi aba-aba dan lintasan senjata selalu seirama dengan area kenanya.
 import { batchJoints, withoutShadow } from './batch.js';
 import * as THREE from 'three';
-import { BOSS_ATTACKS } from '../sim/tuning.js';
+import { BOSS_ATTACKS } from '../sim/tuning.ts';
 import {
   createPalette, group, buildHead, buildTorso, buildShoulders, buildHips, buildArm, buildLeg, buildWeapon,
 } from './warden-model.js';

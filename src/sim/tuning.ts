@@ -1,3 +1,5 @@
+import type { AttackName, BossAttack } from './types.ts';
+
 // Semua angka yang menentukan rasa permainan. Waktu dalam detik, jarak dalam meter.
 const LIGHT = {
   cost: 16,
@@ -104,7 +106,7 @@ export const TUNING = {
 
 // windup = telegraf, active = saat kena, recovery = celah buat menyerang balik.
 // parry = sapuan yang bisa ditangkis pas; hantaman dan ledakan cuma bisa ditahan.
-export const BOSS_ATTACKS = {
+export const BOSS_ATTACKS: Record<AttackName, BossAttack> = {
   sweep: { windup: 0.75, active: 0.16, recovery: 0.75, damage: 28, shape: 'arc', range: 3.6, arc: 200, parry: true },
   slam: { windup: 1.3, active: 0.14, recovery: 1.1, damage: 42, shape: 'circle', offset: 2.3, range: 2.1 },
   combo1: { windup: 0.6, active: 0.14, recovery: 0.12, damage: 20, shape: 'arc', range: 3.4, arc: 150, parry: true, next: 'combo2' },
