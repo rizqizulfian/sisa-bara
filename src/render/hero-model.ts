@@ -41,7 +41,8 @@ function worn(material: THREE.MeshStandardMaterial) {
 
 export function palette() {
   return {
-    steel: worn(paint(0xa3a9b3, 0.4, { metalness: 0.55, emissive: 0x141920, flatShading: true })),
+    // Dua sisi: lempengnya terbuka, bagian dalamnya kadang kelihatan.
+    steel: worn(paint(0xa3a9b3, 0.4, { side: THREE.DoubleSide, metalness: 0.55, emissive: 0x141920, flatShading: true })),
     steelDark: worn(paint(0x5f646e, 0.48, { metalness: 0.55, emissive: 0x0d1015, flatShading: true })),
     bronze: worn(paint(0x7d6340, 0.5, { metalness: 0.6, emissive: 0x0f0904 })),
     mail: worn(paint(0x33363d, 0.7, { metalness: 0.35, emissive: 0x07080a })),
@@ -256,7 +257,6 @@ export function buildArm(chest: THREE.Object3D, m: Palette, side: number) {
   if (side > 0) {
     const lip = add(pauldron, prow(0.1, 0.088, 0.06, 2.1, 0.004, 6), m.steel, 0.01, 0.092, 0);
     lip.rotation.y = -0.9;
-    lip.material.side = THREE.DoubleSide;
   }
   return { upper, lower, hand };
 }
