@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { batchJoints, withoutShadow } from './batch.js';
 import { createCloth } from './cloth.js';
-import { attackPose } from './hero-attacks.js';
+import { createAttacks } from './hero-attacks.js';
 import { HIP, clamp, clamp01, lerp, outQuad, smooth, vec } from './hero-math.js';
 import { buildArm, buildHead, buildHips, buildLeg, buildShield, buildSword, buildTorso, group, palette } from './hero-model.js';
 import { createBlow, createGait, guardJolt, hurtPose, takeBlow } from './hero-motion.js';
@@ -78,12 +78,15 @@ export function createHero() {
     // roll/cock = miring dada/kepala; swivel/tip = putar/miring pinggul; shift = geser badan dari tumpuan.
     roll: 0, cock: 0, swivel: 0, tip: 0, shiftX: 0, shiftZ: 0,
     yawR: -0.18, yawL: 0.18, pitchR: 0, pitchL: 0,
+    // Dipakai ayunan: miring samping, putaran pinggul, geser berat badan, putaran badan penuh.
+    bend: 0, hips: 0, push: 0, spin: 0,
   };
   const want = structuredClone(now);
   for (const key in want) if (typeof now[key] === 'object') want[key] = now[key].clone();
 
   let clock = 0;
   const gait = createGait(SIZE);
+  const attacks = createAttacks();
   let recoil = 0;
   let parried = 0;
   let jolt = 0;
@@ -108,6 +111,7 @@ export function createHero() {
     want.roll = want.cock = want.swivel = want.tip = want.shiftX = want.shiftZ = 0;
     want.yawR = -0.18;
     want.yawL = 0.18;
+    want.bend = want.hips = want.push = want.spin = 0;
   }
 
   function tuck(k) {
@@ -132,7 +136,7 @@ export function createHero() {
     last.set(p.x, 0, p.z);
 
     root.position.set(p.x, 0, p.z);
-    root.rotation.y = p.facing;
+    const yaw = root.rotation.y;
     tumble.rotation.set(0, 0, 0);
     tumble.position.y = HIP;
     body.scale.set(1, 1, 1);
@@ -146,8 +150,9 @@ export function createHero() {
 
     if (p.state === 'run') rate = gait.stroll(want, dt);
     else if (p.state === 'attack') {
-      attackPose(want, p, tuning);
-      rate = 45;
+      // Busurnya sudah mulus dari pose terakhir, jadi diikuti tanpa jeda.
+      attacks.pose(want, now, p, tuning, yaw);
+      rate = 400;
     } else if (p.state === 'guard') {
       want.off.set(0.07, 0.34, 0.42);
       want.face.set(0.02, 0.04, 1);
@@ -217,6 +222,7 @@ export function createHero() {
     if (p.state === 'idle') gait.settle(want);
     if ((p.state === 'run' || p.state === 'guard') && watching) want.look = clamp(bearing - want.twist, -0.8, 0.8);
 
+    if (p.state !== 'attack') now.spin = Math.atan2(Math.sin(now.spin), Math.cos(now.spin));
     const stepping = p.state === 'idle' || p.state === 'run' || p.state === 'guard' || p.state === 'hurt';
     want.pitchR = Math.max(0, want.footR.y - 0.07) * 1.2;
     want.pitchL = Math.max(0, want.footL.y - 0.07) * 1.2;
@@ -240,11 +246,13 @@ export function createHero() {
     const calm = p.state === 'idle' ? 1 : p.state === 'guard' ? 0.4 : 0;
     const breath = Math.sin(clock * 2.3) * calm;
     const { drop, twist, lean, roll, tip, shiftX, shiftZ } = now;
-    const hipYaw = twist * 0.35 + now.swivel;
+    const hipYaw = twist * 0.35 + now.swivel + now.hips;
+    root.rotation.y = p.facing + now.spin;
+    body.position.z = now.push;
     hips.position.set(shiftX, HIP - drop, shiftZ);
     hips.rotation.set(0, hipYaw, tip);
     chest.position.set(shiftX, HIP + 0.04 - drop + breath * 0.007, shiftZ + lean * 0.05);
-    chest.rotation.set(lean, twist, roll);
+    chest.rotation.set(lean, twist, roll + now.bend);
     chest.scale.z = 1 + breath * 0.02;
 
     neck.rotation.set(now.nod - lean * 0.6, now.look, now.cock - roll * 0.5);
@@ -278,6 +286,7 @@ export function createHero() {
       hip.set(shiftX + side * 0.105 * Math.cos(hipYaw), HIP - drop + side * 0.105 * Math.sin(tip), shiftZ - side * 0.105 * Math.sin(hipYaw));
       pole.set(Math.sin(knee), 0, Math.cos(knee));
       target.copy(side < 0 ? now.footR : now.footL);
+      target.z -= now.push;
       const end = solve(leg.thigh, leg.shin, hip, target, pole, 0.4, 0.4);
       leg.foot.position.copy(end);
       leg.foot.rotation.set(side < 0 ? now.pitchR : now.pitchL, yaw, 0);
@@ -315,5 +324,5 @@ export function createHero() {
     blade.localToWorld(tip.set(0, 0, 1.05));
   }
 
-  return { root, pose, blade, hit, guardHit, edge, parry: () => (parried = 1) };
+  return { root, pose, blade, hit, guardHit, edge, cutting: attacks.live, parry: () => (parried = 1) };
 }

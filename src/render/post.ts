@@ -42,7 +42,7 @@ const FOG_LIGHT = `
       float open = smoothstep(0.45, 0.8, cloud(slit * vec2(0.34, 0.2) + time * 0.03));
       vec3 at = (shadowMatrix * vec4(p, 1.0)).xyz;
       float free = all(greaterThan(at, vec3(0.0))) && all(lessThan(at, vec3(1.0))) ? texture(shadowMap, at) : 1.0;
-      shafts += open * free * exp(-p.y * 0.16);
+      shafts += open * free * exp(-p.y * 0.2);
     }
     float toward = dot(ray, moonDir);
     vec3 color = moonColor * shafts * gap * (0.75 + 0.6 * toward * toward);
@@ -130,7 +130,7 @@ const FINAL = `
     float high = smoothstep(0.12, 0.7, light);
     color *= mix(mix(vec3(0.86, 1.0, 1.08), vec3(1.02, 0.94, 1.0), heat), mix(vec3(1.06, 1.0, 0.92), vec3(1.14, 0.98, 0.84), heat), high);
     color = mix(vec3(light), color, 1.1 - faint * 0.6 - focus * 0.8);
-    color = mix(color, color * color * (3.0 - 2.0 * color), 0.28 + focus * 0.3);
+    color = mix(color, color * color * (3.0 - 2.0 * color), 0.42 + focus * 0.3);
     vec2 corner = vUv - 0.5;
     float edge = smoothstep(0.32, 0.86, length(corner));
     color *= 1.0 - edge * (0.5 + faint * 0.35);
@@ -181,13 +181,13 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
   const fogPass = pass(FOG_LIGHT, {
     depthMap: { value: main.depthTexture }, shadowMap: { value: null }, shadowMatrix: { value: moon.shadow.matrix },
     unproject: { value: new THREE.Matrix4() }, eye: { value: camera.position }, moonDir: { value: moon.position.clone().normalize() },
-    moonColor: { value: new THREE.Color(0x9fc6e8).multiplyScalar(0.022) }, time: { value: 0 },
+    moonColor: { value: new THREE.Color(0x9fc6e8).multiplyScalar(0.011) }, time: { value: 0 },
     glows: { value: glows }, glowColors: { value: glowColors },
   });
   const finalPass = pass(FINAL, {
     sceneMap: { value: main.texture }, depthMap: { value: main.depthTexture }, fogMap: { value: fog.texture }, motionMap: { value: motion.texture },
     fogTexel: { value: new THREE.Vector2() }, pixels: { value: new THREE.Vector2() }, reproject: { value: new THREE.Matrix4() },
-    shutter: { value: 0 }, useMotion: { value: 0 }, useFog: { value: 1 }, exposure: { value: 1.2 },
+    shutter: { value: 0 }, useMotion: { value: 0 }, useFog: { value: 1 }, exposure: { value: 1.05 },
     heat: { value: 0 }, faint: { value: 0 }, focus: { value: 0 }, time: { value: 0 },
   });
   function draw(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
@@ -312,8 +312,8 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
       u.shadowMap.value = moon.shadow.map?.depthTexture ?? null;
       u.unproject.value.copy(viewProjection).invert();
       u.time.value = time;
-      glows[0].set(heart.x, heart.y, heart.z, 0.03 + mood.heat * 0.035);
-      lamps.forEach(({ position }, i) => glows[i + 1]?.set(position.x, position.y, position.z, 0.03));
+      glows[0].set(heart.x, heart.y, heart.z, 0.018 + mood.heat * 0.025);
+      lamps.forEach(({ position }, i) => glows[i + 1]?.set(position.x, position.y, position.z, 0.022));
       draw(fogPass, fog);
     }
     f.useFog.value = quality.lite ? 0 : 1;

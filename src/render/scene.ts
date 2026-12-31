@@ -146,7 +146,7 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
       .replace('#include <common>', '#include <common>\nuniform sampler2D mirrorMap;\nvarying vec4 vMirror;')
       .replace('#include <opaque_fragment>', `
         vec3 ripple = normal - nonPerturbedNormal;
-        vec2 mirrorAt = vMirror.xy / vMirror.w + ripple.xy * vec2(0.22, 0.4);
+        vec2 mirrorAt = vMirror.xy / vMirror.w + ripple.xy * vec2(0.14, 0.26);
         vec3 mirrored = min(texture2D(mirrorMap, mirrorAt).rgb, vec3(6.0));
         // Makin mendatar arah pandang, makin seperti cermin.
         float grazing = 1.0 - saturate(dot(geometryViewDir, normal));
@@ -265,7 +265,7 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   for (let i = 0; i < 500; i++) positions.set([(rand() - 0.5) * 46, rand() * 6, (rand() - 0.5) * 46], i * 3);
   const mistGeo = new THREE.BufferGeometry();
   mistGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  scene.add(new THREE.Points(mistGeo, new THREE.PointsMaterial({ color: 0xcfe8f5, size: 0.09, map: soft, transparent: true, opacity: 0.6, depthWrite: false })));
+  scene.add(new THREE.Points(mistGeo, new THREE.PointsMaterial({ color: 0xcfe8f5, size: 0.09, map: soft, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));
 
   // Gumpalan kabut rendah di luar arena.
   const cloud = texture((u, v) => gray(clamp01((fbm(u, v, 4) - 0.42) * 3)), false);
@@ -273,7 +273,7 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   const haze = [0.5, 1.3].map((y, i) => {
     const alpha = cloud.clone();
     const veil = new THREE.Mesh(new THREE.RingGeometry(radius + 2, 60, 96), new THREE.MeshBasicMaterial({
-      color: 0x9cc0d4, alphaMap: alpha, transparent: true, opacity: 0.2 - i * 0.06, depthWrite: false,
+      color: 0x9cc0d4, alphaMap: alpha, transparent: true, opacity: 0.1 - i * 0.03, depthWrite: false,
     }));
     veil.rotation.x = -Math.PI / 2;
     veil.position.y = y;

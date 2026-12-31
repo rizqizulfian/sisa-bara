@@ -9,6 +9,8 @@ export interface Hero {
   hit(dirX: number, dirZ: number, facing: number, attack: AttackName | null): void;
   edge(base: THREE.Vector3, tip: THREE.Vector3): void;
   guardHit(dirX: number, dirZ: number, facing: number, attack: AttackName | null, broken: boolean): void;
+  /** Bilah sedang menebas; dipakai buat jejak pedang. */
+  cutting(): boolean;
   parry(): void;
 }
 export function createHero(): Hero;

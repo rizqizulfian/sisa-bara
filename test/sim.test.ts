@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TUNING } from '../src/sim/tuning.ts';
-import type { Input, Tuning, World } from '../src/sim/types.ts';
+import type { CutName, Input, Point, Tuning, World } from '../src/sim/types.ts';
 import { createWorld, step, startBossAttack } from '../src/sim/world.ts';
 
 const STEP = 1 / 120;
@@ -234,4 +234,52 @@ test('a clean hit knocks the player away from the boss', () => {
   startBossAttack(world, 'sweep');
   run(world, 1.1);
   assert.ok(world.player.z > -1.1, `z=${world.player.z}`);
+});
+
+// Pemain menghadap -z ke boss: kiri = -x, maju = -z.
+const HELD: [string, Point, CutName[]][] = [
+  ['neutral', { x: 0, z: 0 }, ['downLeft', 'upRight', 'turnLeft']],
+  ['left', { x: -1, z: 0 }, ['left', 'downLeft', 'turnLeft']],
+  ['right', { x: 1, z: 0 }, ['right', 'downRight', 'turnRight']],
+  ['forward', { x: 0, z: -1 }, ['down', 'up', 'thrust']],
+  ['back', { x: 0, z: 1 }, ['upLeft', 'downRight', 'upLeft']],
+];
+for (const [name, move, cuts] of HELD) {
+  test(`holding ${name} under lock-on picks the cut at every combo step`, () => {
+    const world = setup();
+    faceOff(world);
+    const seen: CutName[] = [];
+    for (let i = 0; i < 3; i++) {
+      run(world, 0.38, { attack: true, move, lock: true });
+      seen.push(world.player.cut);
+      if (i < 2) assert.equal(world.player.state, 'attack');
+    }
+    assert.deepEqual(seen, cuts);
+  });
+}
+
+test('without lock-on the cut is judged against the facing before the turn', () => {
+  const world = setup();
+  faceOff(world);
+  run(world, STEP, { attack: true, move: { x: -1, z: 0 } });
+  assert.equal(world.player.cut, 'left');
+  assert.ok(Math.abs(Math.sin(world.player.facing) + 1) < 1e-6, 'turned toward the stick');
+});
+
+test('a queued attack remembers the direction held when it was pressed', () => {
+  const world = setup();
+  faceOff(world);
+  run(world, 0.2, { attack: true, lock: true });
+  run(world, STEP, { attack: true, move: { x: 1, z: 0 }, lock: true });
+  // Ditambah jeda kena, tebasan kedua baru mulai setelah ini.
+  run(world, 0.28, { lock: true });
+  assert.equal(world.player.move, 'attack2');
+  assert.equal(world.player.cut, 'downRight');
+});
+
+test('a heavy attack keeps its own cut', () => {
+  const world = setup();
+  faceOff(world);
+  run(world, STEP, { heavy: true, move: { x: -1, z: 0 }, lock: true });
+  assert.equal(world.player.cut, 'cleave');
 });

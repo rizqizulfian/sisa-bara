@@ -2,7 +2,7 @@
 // Sudut hadap: 0 = +z, maju = (sin, cos).
 import { TUNING, BOSS_ATTACKS } from './tuning.ts';
 import type {
-  AttackName, Buffered, DodgeState, EventData, EventName, FreeState, GameEvent, HitShape, Input, MoveName, PlayerState, Point, Tuning, World,
+  Aim, AttackName, Buffered, CutName, DodgeState, EventData, EventName, FreeState, GameEvent, HitShape, Input, MoveName, PlayerState, Point, Tuning, World,
 } from './types.ts';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -11,6 +11,14 @@ const eased = (p: number, k: number) => 1 - Math.pow(1 - clamp(p, 0, 1), k);
 const isDodge = (state: PlayerState): state is DodgeState => state === 'roll' || state === 'backstep';
 const isFree = (state: PlayerState): state is FreeState => state === 'idle' || state === 'run' || state === 'guard';
 const COMBO: Record<MoveName, MoveName> = { attack: 'attack2', attack2: 'attack3', attack3: 'attack', rollAttack: 'attack2', heavy: 'attack' };
+// Arah stik memilih garis tebasan: satu untuk tiap langkah kombo.
+const CUTS: Record<Aim, Record<'attack' | 'attack2' | 'attack3', CutName>> = {
+  neutral: { attack: 'downLeft', attack2: 'upRight', attack3: 'turnLeft' },
+  left: { attack: 'left', attack2: 'downLeft', attack3: 'turnLeft' },
+  right: { attack: 'right', attack2: 'downRight', attack3: 'turnRight' },
+  forward: { attack: 'down', attack2: 'up', attack3: 'thrust' },
+  back: { attack: 'upLeft', attack2: 'downRight', attack3: 'upLeft' },
+};
 type AttackKind = Exclude<Buffered['kind'], 'dodge'>;
 const hasDirection = (move: Point) => Math.hypot(move.x, move.z) > 0.2;
 
@@ -35,6 +43,7 @@ export function createWorld(tuning: Tuning = TUNING, random: () => number = Math
       buffered: null,
       hitDone: false,
       move: 'attack',
+      cut: 'downLeft',
       attackEndAt: -Infinity,
       dodgeAt: -Infinity,
       dodgeEndAt: -Infinity,
@@ -74,11 +83,14 @@ export function step(world: World, input: Input, dt: number): GameEvent[] {
     return world.events;
   }
 
-  if (input.attack) p.buffered = { kind: 'attack', at: world.clock };
-  if (input.heavy) p.buffered = { kind: 'heavy', at: world.clock };
+  // Arah saat dipencet ikut diingat, jadi roll yang antre ga berubah jadi backstep.
+  const queue = (kind: Buffered['kind']) => {
+    p.buffered = { kind, at: world.clock, move: { x: input.move.x, z: input.move.z } };
+  };
+  if (input.attack) queue('attack');
+  if (input.heavy) queue('heavy');
   if (input.dodge) {
-    // Arah saat dipencet ikut diingat, jadi roll yang antre ga berubah jadi backstep.
-    p.buffered = { kind: 'dodge', at: world.clock, move: { x: input.move.x, z: input.move.z } };
+    queue('dodge');
     if (world.clock - world.lastHitAt < 0.25) emit(world, 'late');
   }
 
@@ -155,8 +167,9 @@ function consumeBuffer(world: World, input: Input) {
     emit(world, 'nostamina');
     return;
   }
-  if (queued.kind === 'dodge') startDodge(world, hasDirection(input.move) ? input.move : queued.move);
-  else startAttack(world, input, queued.kind);
+  const held = hasDirection(input.move) ? input.move : queued.move;
+  if (queued.kind === 'dodge') startDodge(world, held);
+  else startAttack(world, input, queued.kind, held);
 }
 
 function spend(world: World, amount: number) {
@@ -194,12 +207,29 @@ function nextMove(world: World, kind: AttackKind): MoveName {
   return 'attack';
 }
 
-function startAttack(world: World, input: Input, kind: AttackKind) {
+function aimOf(held: Point, facing: number): Aim {
+  if (!hasDirection(held)) return 'neutral';
+  const off = angleDiff(Math.atan2(held.x, held.z), facing);
+  // Serong dihitung ke samping, jadi maju-serong tetap bisa memilih sisi.
+  if (Math.abs(off) < 0.7) return 'forward';
+  if (Math.abs(off) > Math.PI - 0.7) return 'back';
+  return off > 0 ? 'left' : 'right';
+}
+
+function chooseCut(move: MoveName, aim: Aim): CutName {
+  if (move === 'heavy') return 'cleave';
+  if (move === 'rollAttack') return 'upLeft';
+  return CUTS[aim][move];
+}
+
+function startAttack(world: World, input: Input, kind: AttackKind, held: Point) {
   const { player: p, boss: b, tuning: t } = world;
   p.move = nextMove(world, kind);
   p.dodgeEndAt = -Infinity;
   const move = t[p.move];
   const near = Math.hypot(b.x - p.x, b.z - p.z) < move.range + 2.5;
+  // Saat lock-on dibanding arah boss; tanpa lock-on dibanding hadap sebelum badan berbalik.
+  p.cut = chooseCut(p.move, aimOf(held, input.lock ? Math.atan2(b.x - p.x, b.z - p.z) : p.facing));
   // Tanpa lock-on, arah stik menang; bidik otomatis cuma kalau stik diam.
   if (!input.lock && hasDirection(input.move)) {
     p.facing = Math.atan2(input.move.x, input.move.z);

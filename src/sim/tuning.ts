@@ -5,8 +5,8 @@ const LIGHT = {
   cost: 16,
   duration: 0.56,
   lungeStart: 0.05,
-  activeStart: 0.18,
-  activeEnd: 0.3,
+  activeStart: 0.2,
+  activeEnd: 0.32,
   cancelRoll: 0.32,
   cancelGuard: 0.36,
   cancelAttack: 0.36,
@@ -54,9 +54,9 @@ export const TUNING = {
   },
   // Kombo tiga tebasan: attack -> attack2 -> attack3 (tusukan penutup).
   attack: LIGHT,
-  attack2: { ...LIGHT, duration: 0.54, activeStart: 0.16, activeEnd: 0.28, cancelRoll: 0.3, cancelGuard: 0.34, cancelAttack: 0.34, cancelMove: 0.42, damage: 18 },
+  attack2: { ...LIGHT, duration: 0.54, activeStart: 0.18, activeEnd: 0.3, cancelRoll: 0.3, cancelGuard: 0.34, cancelAttack: 0.34, cancelMove: 0.42, damage: 18 },
   attack3: {
-    ...LIGHT, cost: 20, duration: 0.8, lungeStart: 0.14, activeStart: 0.28, activeEnd: 0.4,
+    ...LIGHT, cost: 20, duration: 0.8, lungeStart: 0.14, activeStart: 0.32, activeEnd: 0.44,
     cancelRoll: 0.48, cancelGuard: 0.54, cancelAttack: 0.6, cancelMove: 0.64,
     arc: 80, damage: 28, poise: 36, lunge: 1.4,
   },

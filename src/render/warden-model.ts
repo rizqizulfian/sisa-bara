@@ -24,8 +24,8 @@ export function createPalette() {
     horn: translucent(paint(0x8d8272, 0.65, { emissive: 0x15100c }), 0xb0581e, 0.25),
     leather: paint(0x3d2b22, 0.8),
     wood: paint(0x3a2a20, 0.8),
-    cape: translucent(paint(0x4a1c1e, 0.95, { side: THREE.DoubleSide, emissive: 0x170506 }), 0xb02a1c, 0.2),
-    tabard: translucent(paint(0x5c2320, 0.9, { side: THREE.DoubleSide, emissive: 0x1a0605 }), 0xc0321c, 0.2),
+    cape: translucent(paint(0x4a1c1e, 0.95, { side: THREE.DoubleSide, emissive: 0x170506 }), 0x9a3422, 0.08),
+    tabard: translucent(paint(0x5c2320, 0.9, { side: THREE.DoubleSide, emissive: 0x1a0605 }), 0xa83a24, 0.09),
     hollow: new THREE.MeshBasicMaterial({ color: 0x0a0506 }),
     // Bara di retakan zirah dan jantung tungku; warnanya diatur tiap frame.
     ember: paint(0x5a1c08, 0.5, { emissive: 0xff5a14, emissiveIntensity: 1 }),
