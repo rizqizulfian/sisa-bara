@@ -2,6 +2,7 @@
 // perisai, dan kainnya dibuat dari kode, lalu dianimasikan dengan IK sederhana.
 // Arah: +z = depan, -x = tangan kanan (pedang), +x = tangan kiri (perisai).
 import * as THREE from 'three';
+import { batchJoints } from './batch.js';
 import { createCloth } from './cloth.js';
 
 const { lerp, clamp } = THREE.MathUtils;
@@ -425,6 +426,7 @@ export function createHero() {
   fill.position.set(0.3, 1.9, -0.9);
   root.add(fill);
 
+  batchJoints(root, [blade, face.mouth]);
   const cloth = createCloth(root, chest, m);
 
   // Pose saat ini; dikejar ke pose tujuan supaya perpindahan antar gerak halus.

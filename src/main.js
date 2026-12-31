@@ -38,7 +38,7 @@ for (const [group, key] of SLIDERS) {
   if (Number.isFinite(value)) tuning[group][key] = value;
 }
 
-const { renderer, scene, camera, update: updateStage } = createStage(canvas, tuning.arena.radius);
+const { renderer, scene, camera, update: updateStage, adapt } = createStage(canvas, tuning.arena.radius);
 const hero = createHero();
 const warden = createWarden();
 scene.add(hero.root, warden.root);
@@ -50,6 +50,8 @@ const bladeTip = new THREE.Vector3();
 // Sentakan kamera searah pukulan, dan miring sedikit searah dodge.
 const nudge = new THREE.Vector3();
 let tilt = 0;
+// Siapkan semua shader di awal, bukan di tengah pertarungan.
+renderer.compile(scene, camera);
 const audio = createAudio();
 const music = createMusic();
 const input = createInput(canvas);
@@ -358,6 +360,7 @@ let pendingAttack = false;
 let pendingHeavy = false;
 
 function frame(now) {
+  adapt((now - last) / 1000);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const controls = input.read(dt);

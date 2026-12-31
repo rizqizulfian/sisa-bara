@@ -4,11 +4,20 @@ export function createEffects(scene) {
   const live = [];
   // Geometri dipakai bareng; yang dibuang per efek cuma materialnya.
   const dustGeo = new THREE.SphereGeometry(0.09, 6, 4);
-  const sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.28);
+  // Percikan: jarum runcing di kedua ujung, memanjang di sumbu z.
+  const sparkGeo = new THREE.OctahedronGeometry(1).scale(0.017, 0.017, 0.2);
   const ringGeo = new THREE.RingGeometry(0.86, 1, 64);
   // Bilah cahaya memanjang di sumbu x, runcing di kedua ujung.
   const cutGeo = new THREE.OctahedronGeometry(1).scale(0.75, 0.045, 0.045);
   const AXIS_X = new THREE.Vector3(1, 0, 0);
+
+  // Bahan contoh yang ga pernah dibuang: menahan shadernya tetap siap, jadi efek
+  // pertama (dan tiap efek setelah jeda) ga bikin game tersendat.
+  for (const side of [THREE.FrontSide, THREE.DoubleSide]) {
+    const sample = new THREE.Mesh(dustGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side }));
+    sample.visible = false;
+    scene.add(sample);
+  }
 
   function add(object, life, update) {
     scene.add(object);
@@ -50,12 +59,16 @@ export function createEffects(scene) {
   // Bayangan sisa badan selama i-frame, supaya kebalnya kelihatan.
   function ghost(source, color, life = 0.24) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false });
-    const copy = source.clone(true);
-    copy.traverse((node) => {
-      if (node.isMesh) {
-        node.material = mat;
-        node.castShadow = false;
-      }
+    // Cuma mesh yang disalin. Lampu jangan ikut: jumlah lampu berubah = semua shader dibuat ulang.
+    const copy = new THREE.Group();
+    source.updateMatrixWorld(true);
+    source.traverseVisible((node) => {
+      if (!node.isMesh) return;
+      const mesh = new THREE.Mesh(node.geometry, mat);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(node.matrixWorld);
+      mesh.frustumCulled = node.frustumCulled;
+      copy.add(mesh);
     });
     add(copy, life, (k) => (mat.opacity = 0.35 * (1 - k)));
   }
@@ -82,11 +95,12 @@ export function createEffects(scene) {
         .normalize()
         .multiplyScalar((5 + Math.random() * 9) * power);
       spark.lookAt(spark.position.clone().add(v));
-      spark.scale.z = 1 + power;
+      const length = 0.8 + Math.random() * power;
       add(spark, 0.18 + Math.random() * 0.22, (k, dt) => {
         v.y -= 12 * dt;
         spark.position.addScaledVector(v, dt);
-        mat.opacity = 1 - k;
+        spark.scale.set(1 - k * 0.7, 1 - k * 0.7, length * (1 - k * 0.5));
+        mat.opacity = 1 - k * k;
       });
     }
   }

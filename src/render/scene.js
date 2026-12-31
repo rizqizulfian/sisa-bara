@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { batchStatic } from './batch.js';
 import { clamp01, createSky, fbm, gray, lerp, mix, noise, surface, texture } from './surfaces.js';
 
 // Balai Lonceng Tenggelam: pelataran karam dengan lonceng raksasa yang jatuh.
 export function createStage(canvas, radius) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  let ratio = Math.min(devicePixelRatio, 1.5);
+  renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -191,6 +193,7 @@ export function createStage(canvas, radius) {
 
   // Lentera arwah pucat, mengapung.
   const lanterns = [];
+  const soft = texture((u, v) => gray(clamp01(1 - Math.hypot(u - 0.5, v - 0.5) * 2) ** 2), true, 64);
   const glow = new THREE.MeshBasicMaterial({ color: 0xbdf3ff });
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.5;
@@ -198,11 +201,21 @@ export function createStage(canvas, radius) {
     const z = Math.cos(a) * (radius + 3.5);
     const lamp = add(new THREE.OctahedronGeometry(0.24), glow, x, 0.9, z);
     lamp.castShadow = false;
-    const light = new THREE.PointLight(0x7fdcf0, 5, 11, 2);
-    light.position.set(x, 1.2, z);
-    scene.add(light);
-    lanterns.push({ lamp, seed: i * 1.7 });
+    // Cahayanya digambar, bukan dihitung: enam lampu asli membebani tiap piksel layar.
+    const [, streak] = [[5.5, 5.5, 0.3], [0.9, 6.5, 0.85]].map(([width, length, opacity]) => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshBasicMaterial({
+        color: 0x7fdcf0, map: soft, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending,
+      }));
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, 0.04, z);
+      mesh.renderOrder = 1; // di atas air
+      scene.add(mesh);
+      return mesh;
+    });
+    lanterns.push({ lamp, streak, x, z, seed: i * 1.7 });
   }
+  batchStatic(decor, lanterns.map(({ lamp }) => lamp));
   scene.add(decor);
 
   // Pantulan murah: salinan dekorasi yang dibalik ke bawah air.
@@ -261,7 +274,16 @@ export function createStage(canvas, radius) {
   function update(time) {
     waves.offset.set(time * 0.012, time * 0.018);
     haze.forEach((alpha, i) => alpha.offset.set(time * (0.01 + i * 0.006), time * 0.004));
-    for (const { lamp, seed } of lanterns) lamp.position.y = 0.9 + Math.sin(time * 1.3 + seed) * 0.15;
+    for (const { lamp, streak, x, z, seed } of lanterns) {
+      lamp.position.y = 0.9 + Math.sin(time * 1.3 + seed) * 0.15;
+      // Pantulan di air selalu memanjang dari lentera ke arah mata.
+      const angle = Math.atan2(camera.position.x - x, camera.position.z - z);
+      streak.rotation.y = angle;
+      streak.position.x = x + Math.sin(angle) * 3;
+      streak.position.z = z + Math.cos(angle) * 3;
+      streak.scale.x = 1 + Math.sin(time * 5 + seed) * 0.15;
+      streak.material.opacity = 0.85 + Math.sin(time * 3.1 + seed * 2) * 0.12;
+    }
     for (const { o, m, offset } of ripples) {
       const k = (time * 0.35 + offset) % 1;
       o.scale.setScalar(0.15 + k * 1.3);
@@ -277,5 +299,33 @@ export function createStage(canvas, radius) {
   addEventListener('resize', resize);
   resize();
 
-  return { renderer, scene, camera, update };
+  // Kalau fps tetap kurang, resolusi diturunkan bertahap. Kalau ternyata ga
+  // menolong (misalnya layar memang dibatasi 30 fps), kembalikan dan berhenti.
+  let frames = 0;
+  let spent = 0;
+  let slow = 0;
+  let before = null;
+  let settled = false;
+  function adapt(seconds) {
+    if (settled || seconds > 0.1) return;
+    spent += seconds;
+    if (++frames < 60) return;
+    const average = spent / frames;
+    frames = spent = 0;
+    if (before && average > before.average * 0.95) {
+      ratio = before.ratio;
+      renderer.setPixelRatio(ratio);
+      settled = true;
+      return;
+    }
+    before = null;
+    slow = average > 1 / 52 ? slow + 1 : 0;
+    if (slow < 2 || ratio <= 0.9) return;
+    before = { average, ratio };
+    ratio = Math.max(0.9, ratio - 0.2);
+    renderer.setPixelRatio(ratio);
+    slow = 1;
+  }
+
+  return { renderer, scene, camera, update, adapt };
 }

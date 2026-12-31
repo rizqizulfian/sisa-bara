@@ -478,7 +478,7 @@ export function createAudio({ context = null } = {}) {
     if (sprint) grains(v, { at: 0.02, count: 2, span: 0.05, from: 3500, to: 6000, gain: 0.05 });
   }
 
-  // Api anglo dan angin: dua loop, volumenya diatur dari posisi pemain.
+  // Air dan angin: beberapa loop, volumenya diatur dari posisi pemain.
   function createAmbient() {
     const loop = (buffer, ...chain) => {
       const source = ctx.createBufferSource();
@@ -488,20 +488,30 @@ export function createAudio({ context = null } = {}) {
       source.start();
     };
 
-    // Letupan jarang di atas deru api.
-    const fireLength = 9;
-    const fireBuffer = makeBuffer(fireLength, 1, () => 0);
-    const data = fireBuffer.getChannelData(0);
-    for (let n = 0; n < fireLength * 11; n++) {
-      const at = Math.floor(Math.random() * (data.length - 2000));
-      const size = Math.floor(rand(30, 500));
-      const level = Math.random() ** 3;
-      for (let i = 0; i < size; i++) data[at + i] += rand(-1, 1) * level * (1 - i / size) ** 3;
+    // Riak air menjilat batu: noise yang membengkak pelan, tiap alun beda panjang.
+    // Alunnya kelipatan bulat dari panjang loop, jadi sambungannya ga terdengar.
+    const waterLength = 11;
+    const waterBuffer = makeBuffer(waterLength, 2, (i, rate) => {
+      const t = (i / rate / waterLength) * TAU;
+      const swell = Math.max(0, Math.sin(t * 5)) ** 3 * 0.6 + Math.max(0, Math.sin(t * 8 + 1.3)) ** 4 * 0.45;
+      return rand(-1, 1) * (0.12 + swell);
+    });
+    // Tetesan: nada pendek yang naik cepat, seperti gelembung.
+    for (let n = 0; n < 9; n++) {
+      const data = waterBuffer.getChannelData(n % 2);
+      const size = Math.floor(ctx.sampleRate * rand(0.04, 0.08));
+      const at = Math.floor(Math.random() * (data.length - size));
+      const pitch = rand(500, 1100);
+      const level = rand(0.15, 0.45);
+      for (let i = 0; i < size; i++) {
+        const k = i / size;
+        data[at + i] += Math.sin((TAU * pitch * (1 + k * 0.6) * i) / ctx.sampleRate) * level * Math.sin(Math.PI * k) * (1 - k);
+      }
     }
-    const fire = gainNode(0);
-    loop(fireBuffer, filterNode('highpass', 900), fire, bus);
-    const roar = gainNode(0);
-    loop(noiseBuffer, filterNode('lowpass', 260), roar, bus);
+    const lap = gainNode(0);
+    loop(waterBuffer, filterNode('bandpass', 750, 0.5), lap, bus);
+    const depth = gainNode(0);
+    loop(noiseBuffer, filterNode('lowpass', 200), depth, bus);
 
     const windFilter = filterNode('bandpass', 340, 0.9);
     const wind = gainNode(0);
@@ -520,14 +530,14 @@ export function createAudio({ context = null } = {}) {
       near(closeness) {
         if (Math.abs(closeness - level) < 0.02) return;
         level = closeness;
-        fire.gain.setTargetAtTime(0.05 + closeness * 0.3, ctx.currentTime, 0.2);
-        roar.gain.setTargetAtTime(0.012 + closeness * 0.08, ctx.currentTime, 0.2);
+        lap.gain.setTargetAtTime(0.06 + closeness * 0.2, ctx.currentTime, 0.2);
+        depth.gain.setTargetAtTime(0.012 + closeness * 0.04, ctx.currentTime, 0.2);
       },
     };
   }
 
   /**
-   * Dipanggil tiap frame: langkah kaki dan jarak ke anglo.
+   * Dipanggil tiap frame: langkah kaki dan jarak ke tepi air.
    * `dt` waktu animasi, supaya irama langkah sama dengan kaki di layar.
    */
   function update(world, dt) {
@@ -538,14 +548,8 @@ export function createAudio({ context = null } = {}) {
     }
     const { player: p } = world;
 
-    // Anglo ada di empat diagonal, 3,5 m di luar arena (lihat render/scene.js).
-    const ring = world.tuning.arena.radius + 3.5;
-    let nearest = Infinity;
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * TAU + Math.PI / 4;
-      nearest = Math.min(nearest, Math.hypot(p.x - Math.sin(a) * ring, p.z - Math.cos(a) * ring));
-    }
-    ambient.near(1 / (1 + (nearest / 7) ** 2));
+    // Makin dekat ke tepi arena, makin jelas airnya.
+    ambient.near(Math.min(1, Math.hypot(p.x, p.z) / world.tuning.arena.radius) ** 2);
 
     if (dt <= 0) return;
     if (p.state === 'run') {

@@ -1,5 +1,6 @@
 // Penjaga Abu: rig dan animasinya. Semua gerak diturunkan dari state di sim,
 // jadi aba-aba dan lintasan senjata selalu seirama dengan area kenanya.
+import { batchJoints } from './batch.js';
 import * as THREE from 'three';
 import { BOSS_ATTACKS } from '../sim/tuning.js';
 import {
@@ -120,6 +121,7 @@ export function createWarden() {
   heartLight.position.set(0, 0.5, 1);
   chest.add(heartLight);
 
+  batchJoints(root, [face.inside, heart.core]);
   const cape = createCape(root, chest, m.cape);
   const chains = [
     createChain(root, weapon, vec(0, -0.16, -0.86), 6, m.iron, new THREE.OctahedronGeometry(0.11)),
