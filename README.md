@@ -46,7 +46,17 @@ panel `T` selagi main.
 
 ## Serangan dan perisai
 
-- Kombo: tebas, tebas balik, lalu tusukan penutup.
+- Kombo tiga langkah. Arah gerak yang ditahan saat menyerang memilih tebasannya,
+  dibanding arah hadap (saat lock-on: arah boss). Damage dan tempo tetap per langkah.
+
+| Arah | Langkah 1 | Langkah 2 | Langkah 3 |
+| --- | --- | --- | --- |
+| diam | serong turun dari kanan | serong naik balik | putaran penuh ke kiri |
+| kiri | datar ke kiri | serong turun dari kanan | putaran penuh ke kiri |
+| kanan | datar ke kanan | serong turun dari kiri | putaran penuh ke kanan |
+| maju | belah dari atas | naik tegak | tusukan |
+| mundur | serong naik ke kiri | serong turun dari kiri | serong naik ke kiri |
+
 - Serangan sesaat setelah roll atau backstep jadi tebasan naik yang menerjang.
 - Serangan berat lambat, tapi cepat bikin boss goyah.
 - Tangkisan cuma berlaku buat sapuan. Hantaman, lompatan, dan ledakan cuma bisa

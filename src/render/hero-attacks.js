@@ -29,16 +29,16 @@ const make = (base, { wind, hit, ...rest }) => ({ ...base, ...rest, wind: { ...b
 const CUTS = {
   left: make(FOREHAND, { line: [1, -0.04] }),
   right: make(BACKHAND, { line: [-1, -0.02] }),
-  downLeft: make(FOREHAND, { line: [0.72, -0.7], wind: { bend: -0.12, lean: -0.1 }, hit: { bend: 0.1, lean: 0.34, drop: 0.17 } }),
-  upRight: make(BACKHAND, { line: [-0.72, 0.7], wind: { lean: 0.3, drop: 0.2, bend: 0.1 }, hit: { lean: -0.04, drop: 0.03, bend: -0.08 } }),
-  upLeft: make(FOREHAND, { line: [0.72, 0.7], blade: [-118, 92], wind: { lean: 0.26, drop: 0.2 }, hit: { lean: -0.04, drop: 0.03 } }),
-  downRight: make(BACKHAND, { line: [-0.72, -0.7], wind: { lean: -0.04, drop: 0.05 }, hit: { lean: 0.32, drop: 0.17 } }),
+  downLeft: make(FOREHAND, { line: [0.78, -0.62], wind: { bend: -0.12, lean: -0.1 }, hit: { bend: 0.1, lean: 0.34, drop: 0.17 } }),
+  upRight: make(BACKHAND, { line: [-0.78, 0.62], wind: { lean: 0.3, drop: 0.2, bend: 0.1 }, hit: { lean: -0.04, drop: 0.03, bend: -0.08 } }),
+  upLeft: make(FOREHAND, { line: [0.78, 0.62], blade: [-118, 92], wind: { lean: 0.26, drop: 0.2 }, hit: { lean: -0.04, drop: 0.03 } }),
+  downRight: make(BACKHAND, { line: [-0.78, -0.62], wind: { lean: -0.04, drop: 0.05 }, hit: { lean: 0.32, drop: 0.17 } }),
   down: make(FOREHAND, {
-    line: [0.14, -1], arm: [-100, 34], blade: [-142, 48], reach: [0.46, 0.5],
+    line: [0.24, -1], arm: [-100, 34], blade: [-142, 44], reach: [0.46, 0.5],
     wind: { twist: -0.3, lean: -0.16, drop: 0.02 }, hit: { twist: 0.22, lean: 0.4, drop: 0.18 },
   }),
   up: make(FOREHAND, {
-    line: [0.14, 1], arm: [-88, 62], blade: [-112, 84], reach: [0.4, 0.5],
+    line: [-0.32, 1], arm: [-50, 62], blade: [-52, 92], reach: [0.4, 0.5],
     wind: { twist: -0.45, lean: 0.3, drop: 0.2 }, hit: { twist: 0.25, lean: -0.08, drop: 0.02 },
   }),
   thrust: make(FOREHAND, {
@@ -49,7 +49,7 @@ const CUTS = {
   turnRight: make(BACKHAND, { line: [-1, -0.06], spin: -1, wind: { drop: 0.15 }, hit: { drop: 0.18 } }),
   // Berat: diangkat jauh ke belakang kepala, lalu dibelah ke bawah.
   cleave: make(FOREHAND, {
-    line: [0.12, -1], arm: [-108, 42], blade: [-165, 52], reach: [0.5, 0.5],
+    line: [0.12, -1], arm: [-108, 34], blade: [-165, 40], reach: [0.5, 0.5],
     wind: { twist: -0.4, lean: -0.28, drop: 0.03, push: -0.12 }, hit: { twist: 0.25, lean: 0.56, drop: 0.24, push: 0.18 },
   }),
 };

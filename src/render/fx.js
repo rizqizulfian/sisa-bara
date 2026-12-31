@@ -224,6 +224,7 @@ export function createSwordTrail(scene) {
   const history = [];
   const spare = Array.from({ length: HISTORY + 1 }, () => ({ base: new THREE.Vector3(), tip: new THREE.Vector3(), age: 0 }));
   const tint = new THREE.Color();
+  let wasActive = false;
   const base0 = new THREE.Vector3();
   const tip0 = new THREE.Vector3();
   const spline = (out, a, b, c, d, t) => {
@@ -237,6 +238,12 @@ export function createSwordTrail(scene) {
 
   return function update(dt, active, base, tip, color) {
     for (const item of history) item.age += dt;
+    // Tebasan baru mulai dari jejak kosong, ga tersambung ke tebasan sebelumnya.
+    if (active && !wasActive) {
+      while (history.length) spare.push(history.pop());
+      tint.set(color);
+    }
+    wasActive = active;
     if (active && dt > 0) {
       const item = spare.pop();
       item.base.copy(base);
@@ -247,7 +254,6 @@ export function createSwordTrail(scene) {
     while (history.length > HISTORY || (history.length && history.at(-1).age > LIFE)) spare.push(history.pop());
     mesh.visible = history.length > 1;
     if (!mesh.visible) return;
-    tint.set(color);
     for (let i = 0; i < SAMPLES; i++) {
       const end = history.length - 1;
       const at = Math.min(Math.floor(i / SMOOTH), end);
@@ -263,10 +269,10 @@ export function createSwordTrail(scene) {
       base0.lerp(tip0, 0.9 * (1 - left));
       base0.toArray(positions, i * 6);
       tip0.toArray(positions, i * 6 + 3);
-      const fade = left ** 1.3;
+      const fade = 0.6 * left ** 1.3;
       for (let j = 0; j < 3; j++) {
         const channel = j === 0 ? tint.r : j === 1 ? tint.g : tint.b;
-        colors[i * 6 + j] = channel * fade * 0.12;
+        colors[i * 6 + j] = channel * fade * 0.2;
         colors[i * 6 + 3 + j] = channel * fade;
       }
     }
