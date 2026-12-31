@@ -2,7 +2,7 @@
 // perisai, dan kainnya dibuat dari kode, lalu dianimasikan dengan IK sederhana.
 // Arah: +z = depan, -x = tangan kanan (pedang), +x = tangan kiri (perisai).
 import * as THREE from 'three';
-import { batchJoints } from './batch.js';
+import { batchJoints, withoutShadow } from './batch.js';
 import { createCloth } from './cloth.js';
 
 const { lerp, clamp } = THREE.MathUtils;
@@ -355,8 +355,8 @@ function curve(geometry) {
 
 /** Bentuk datar dengan titik-titik cukup rapat supaya bisa dilengkungkan. */
 function plateOf(scale, depth) {
-  const geo = new THREE.ExtrudeGeometry(heater(scale), { depth, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: 18 });
-  return curve(dice(geo, 3));
+  const geo = new THREE.ExtrudeGeometry(heater(scale), { depth, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1, curveSegments: 7 });
+  return curve(dice(geo, 2));
 }
 
 // Pecah segitiga besar di tengah, kalau tidak lengkungannya jadi patah.
@@ -392,8 +392,8 @@ function buildShield(chest, m) {
   flame.bezierCurveTo(-0.06, 0.1, 0.01, 0.13, 0.015, 0.2);
   flame.bezierCurveTo(0.05, 0.11, 0.14, 0.04, 0.105, -0.07);
   flame.bezierCurveTo(0.09, -0.13, 0.05, -0.165, 0, -0.17);
-  const emblem = new THREE.ExtrudeGeometry(flame, { depth: 0.012, bevelEnabled: false, curveSegments: 14 });
-  add(shield, curve(dice(emblem, 2)), m.ember, 0, -0.005, 0.047);
+  const emblem = new THREE.ExtrudeGeometry(flame, { depth: 0.012, bevelEnabled: false, curveSegments: 8 });
+  add(shield, curve(dice(emblem, 1)), m.ember, 0, -0.005, 0.047);
   for (const [x, y] of [[-0.19, 0.225], [0, 0.262], [0.19, 0.225], [-0.18, -0.03], [0.18, -0.03], [0, -0.315]]) {
     add(shield, ball(0.02, 8, 6), m.gold, x, y, 0.038 - x * x * 1.1);
   }
@@ -426,6 +426,7 @@ export function createHero() {
   fill.position.set(0.3, 1.9, -0.9);
   root.add(fill);
 
+  withoutShadow(root, [m.gold, m.ember, m.lip, m.white, m.iris, m.pupil, m.field, m.leatherDark]);
   batchJoints(root, [blade, face.mouth]);
   const cloth = createCloth(root, chest, m);
 

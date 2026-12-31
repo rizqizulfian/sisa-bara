@@ -5,7 +5,7 @@ import { clamp01, createSky, fbm, gray, lerp, mix, noise, surface, texture } fro
 // Balai Lonceng Tenggelam: pelataran karam dengan lonceng raksasa yang jatuh.
 export function createStage(canvas, radius) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  let ratio = Math.min(devicePixelRatio, 1.5);
+  let ratio = Math.min(devicePixelRatio, 1.3);
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -23,7 +23,7 @@ export function createStage(canvas, radius) {
   const moon = new THREE.DirectionalLight(0xcfe4ff, 2.0);
   moon.position.set(-9, 16, 7);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(1536, 1536);
+  moon.shadow.mapSize.set(1280, 1280);
   const span = radius + 3;
   Object.assign(moon.shadow.camera, { left: -span, right: span, top: span, bottom: -span, far: 45 });
   scene.add(moon);
@@ -136,7 +136,6 @@ export function createStage(canvas, radius) {
   }));
   water.rotation.x = -Math.PI / 2;
   water.position.y = 0.025;
-  water.receiveShadow = true;
   scene.add(water);
 
   // Bibir arena: batu-batu rendah yang patah.
@@ -215,6 +214,8 @@ export function createStage(canvas, radius) {
     });
     lanterns.push({ lamp, streak, x, z, seed: i * 1.7 });
   }
+  // Bayangan bangunan ga pernah sampai ke arena, jadi ga usah dihitung.
+  decor.traverse((o) => (o.castShadow = false));
   batchStatic(decor, lanterns.map(({ lamp }) => lamp));
   scene.add(decor);
 
@@ -319,10 +320,10 @@ export function createStage(canvas, radius) {
       return;
     }
     before = null;
-    slow = average > 1 / 52 ? slow + 1 : 0;
-    if (slow < 2 || ratio <= 0.9) return;
+    slow = average > 1 / 55 ? slow + 1 : 0;
+    if (slow < 2 || ratio <= 0.8) return;
     before = { average, ratio };
-    ratio = Math.max(0.9, ratio - 0.2);
+    ratio = Math.max(0.8, ratio - 0.15);
     renderer.setPixelRatio(ratio);
     slow = 1;
   }

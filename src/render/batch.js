@@ -78,3 +78,10 @@ export function batchStatic(root, keep = []) {
   root.traverse((node) => node.isMesh && !keep.includes(node) && meshes.push(node));
   batchInto(root, meshes, (mesh) => new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld));
 }
+
+/** Hiasan kecil ga perlu ikut digambar ulang ke peta bayangan. */
+export function withoutShadow(root, materials) {
+  root.traverse((node) => {
+    if (node.isMesh && materials.includes(node.material)) node.castShadow = false;
+  });
+}

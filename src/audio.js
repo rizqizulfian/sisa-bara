@@ -6,9 +6,45 @@ import { BOSS_ATTACKS } from './sim/tuning.js';
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 const jitter = (value, amount = 0.06) => value * rand(1 - amount, 1 + amount);
 const TAU = Math.PI * 2;
+// Ruang kosong di awal tiap render, karena ada suara yang dimajukan sedikit.
+const LEAD = 0.025;
 
-/** `context` opsional, buat merender suara lewat OfflineAudioContext. */
-export function createAudio({ context = null } = {}) {
+// Tiap efek dirender sekali di latar belakang, lalu tinggal diputar. Mensintesis
+// puluhan osilator langsung saat boss menyerang bikin fps turun.
+// [kunci, nama, data event, panjang (detik), jumlah variasi]
+const RECIPES = [
+  ...['attack', 'attack2', 'attack3', 'rollAttack', 'heavy'].map((move) => [`swing:${move}`, 'swing', { move, rollAttack: move === 'rollAttack' }, 2, 2]),
+  ['hit:light', 'hit', { damage: 16 }, 2, 3],
+  ['hit:heavy', 'hit', { damage: 28 }, 2.4, 2],
+  ['hurt:light', 'hurt', { damage: 24 }, 2.2, 2],
+  ['hurt:heavy', 'hurt', { damage: 40 }, 2.2, 1],
+  ...['run', 'sprint', 'guard'].map((gait) => [`step:${gait}`, 'step', gait, 1, 3]),
+  ...Object.entries(BOSS_ATTACKS).flatMap(([attack, { windup, air = 0 }]) => [
+    [`windup:${attack}`, 'windup', { attack, windup }, windup + air + 1.6, 1],
+    [`strike:${attack}`, 'strike', { attack }, 2.8, 1],
+  ]),
+  ['roll', 'roll', {}, 1.8, 2],
+  ['block', 'block', {}, 2.2, 2],
+  ...['backstep', 'evade', 'nostamina', 'early', 'late', 'parry', 'perfect', 'guardbreak', 'stagger'].map((name) => [name, name, {}, 2.8, 1]),
+  ['enrage', 'enrage', {}, 3.6, 1],
+  ['death', 'death', {}, 5, 1],
+  ['win', 'win', {}, 5, 1],
+];
+
+function recipeKey(name, data = {}) {
+  if (name === 'swing') return `swing:${data.move ?? 'attack'}`;
+  if (name === 'hit') return data.damage >= 24 ? 'hit:heavy' : 'hit:light';
+  if (name === 'hurt') return data.damage > 32 ? 'hurt:heavy' : 'hurt:light';
+  if (name === 'windup' || name === 'strike') return `${name}:${data.attack}`;
+  return name;
+}
+
+/**
+ * `context` opsional, buat merender suara lewat OfflineAudioContext. `shared`
+ * dipakai proses render di atas: noise dan gema dipinjam, tanpa limiter dan ambience.
+ */
+export function createAudio({ context = null, shared = null } = {}) {
+  const baked = new Map();
   let ctx = null;
   let bus = null;
   let reverb = null;
@@ -36,8 +72,17 @@ export function createAudio({ context = null } = {}) {
   }
 
   function build() {
-    noiseBuffer = makeBuffer(2, 1, () => rand(-1, 1));
+    noiseBuffer = shared?.noise ?? makeBuffer(2, 1, () => rand(-1, 1));
     drive = curve((x) => Math.tanh(x * 3.5));
+
+    if (shared) {
+      bus = gainNode(1);
+      bus.connect(ctx.destination);
+      reverb = ctx.createConvolver();
+      reverb.buffer = shared.impulse;
+      reverb.connect(gainNode(0.8)).connect(ctx.destination);
+      return;
+    }
 
     // Limiter, lalu soft clip sebagai pagar terakhir supaya ga pernah pecah.
     const limiter = ctx.createDynamicsCompressor();
@@ -55,19 +100,69 @@ export function createAudio({ context = null } = {}) {
     bus = gainNode(1);
     bus.connect(limiter);
 
-    // Gema arena batu terbuka: pantulan awal pendek, ekor gelap.
     reverb = ctx.createConvolver();
+    reverb.buffer = makeImpulse();
+    const wet = gainNode(0.8);
+    reverb.connect(wet).connect(limiter);
+
+    ambient = createAmbient();
+  }
+
+  // Gema arena batu terbuka: pantulan awal pendek, ekor gelap.
+  function makeImpulse() {
     let smoothed = 0;
-    reverb.buffer = makeBuffer(1.8, 2, (i, rate) => {
+    return makeBuffer(1.8, 2, (i, rate) => {
       const t = i / rate - 0.018;
       if (t < 0) return 0;
       smoothed += (rand(-1, 1) - smoothed) * Math.max(0.08, 0.7 - t * 0.6);
       return smoothed * Math.exp(-t * 3.6);
     });
-    const wet = gainNode(0.8);
-    reverb.connect(wet).connect(limiter);
+  }
 
-    ambient = createAmbient();
+  async function bake() {
+    const rate = 44100;
+    // Konteks sementara ini cuma dipakai buat membuat noise dan gema bersama.
+    ctx = new OfflineAudioContext(1, 1, rate);
+    const pool = { noise: makeBuffer(2, 1, () => rand(-1, 1)), impulse: makeImpulse() };
+    ctx = null;
+    for (const [key, name, data, seconds, variations] of RECIPES) {
+      for (let n = 0; n < variations; n++) {
+        const offline = new OfflineAudioContext(2, Math.ceil(rate * seconds), rate);
+        const kit = createAudio({ context: offline, shared: pool });
+        kit.unlock();
+        if (name === 'step') kit.step(data);
+        else kit.play(name, data);
+        const buffer = trimmed(await offline.startRendering());
+        baked.set(key, [...(baked.get(key) ?? []), buffer]);
+      }
+    }
+  }
+
+  /** Buang ekor yang sudah tak terdengar, dan haluskan ujungnya. */
+  function trimmed(buffer) {
+    const channels = [0, 1].map((c) => buffer.getChannelData(c));
+    let end = buffer.length;
+    while (end > 2000 && channels.every((data) => Math.abs(data[end - 1]) < 0.0008)) end--;
+    const out = new AudioBuffer({ length: end, numberOfChannels: 2, sampleRate: buffer.sampleRate });
+    channels.forEach((data, c) => {
+      const cut = data.slice(0, end);
+      for (let i = 0; i < 1000; i++) cut[end - 1 - i] *= i / 1000;
+      out.copyToChannel(cut, c);
+    });
+    return out;
+  }
+
+  /** Putar hasil render. Mengembalikan null kalau belum siap. */
+  function playBaked(key, speed) {
+    const takes = baked.get(key);
+    if (!takes) return null;
+    const source = ctx.createBufferSource();
+    source.buffer = takes[Math.floor(Math.random() * takes.length)];
+    source.playbackRate.value = speed ?? rand(0.96, 1.04);
+    const out = gainNode(speed ? 1 : rand(0.92, 1.05));
+    source.connect(out).connect(bus);
+    source.start(0, LEAD);
+    return { out };
   }
 
   function makeBuffer(seconds, channels, sample) {
@@ -107,7 +202,7 @@ export function createAudio({ context = null } = {}) {
       const send = gainNode(room);
       out.connect(send).connect(reverb);
     }
-    return { out, t: ctx.currentTime + 0.005 };
+    return { out, t: ctx.currentTime + 0.005 + (shared ? LEAD : 0) };
   }
 
   // Selubung: naik linear, turun eksponensial, lalu benar-benar nol.
@@ -469,6 +564,7 @@ export function createAudio({ context = null } = {}) {
 
   /** Satu langkah: tumit, gesekan kerikil, dan sedikit zirah. */
   function footstep(gait) {
+    if (playBaked(`step:${gait}`)) return;
     const sprint = gait === 'sprint';
     const soft = gait === 'guard';
     const v = voice(0.1, sprint ? 1 : soft ? 0.5 : 0.7);
@@ -566,10 +662,21 @@ export function createAudio({ context = null } = {}) {
     }
   }
 
-  /** `data` opsional: isi event dari sim (attack, damage, rollAttack, windup). */
+  /** `data` opsional: isi event dari sim (attack, damage, move, windup). */
   function play(name, data) {
-    if (ctx) sounds[name]?.(data);
+    if (!ctx || !sounds[name]) return;
+    const boss = name === 'windup';
+    if (boss || ['stagger', 'death', 'win'].includes(name)) cancelBoss();
+    // Ancang-ancang diputar lebih cepat atau lambat, supaya puncaknya tetap pas.
+    const speed = boss && data?.windup ? BOSS_ATTACKS[data.attack].windup / data.windup : undefined;
+    const voiced = playBaked(recipeKey(name, data), speed);
+    if (!voiced) sounds[name](data);
+    else if (boss) bossVoice = voiced;
   }
 
-  return { unlock, play, update };
+  if (!context) {
+    bake().catch((error) => console.warn('Efek suara tetap disintesis langsung:', error));
+  }
+
+  return { unlock, play, update, step: footstep };
 }

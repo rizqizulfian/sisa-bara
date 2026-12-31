@@ -36,7 +36,7 @@ export function texture(shade, color = true, size = 256) {
   ctx.putImageData(image, 0, 0);
   const map = new THREE.CanvasTexture(canvas);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
+  map.anisotropy = 4;
   if (color) map.colorSpace = THREE.SRGBColorSpace;
   return map;
 }
@@ -49,7 +49,7 @@ function dataTexture(data, size) {
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
-  map.anisotropy = 8;
+  map.anisotropy = 4;
   map.needsUpdate = true;
   return map;
 }
