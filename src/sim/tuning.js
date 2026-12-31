@@ -45,6 +45,14 @@ export const TUNING = {
     lunge: 0.9,
   },
   rollAttack: { damage: 24, lunge: 2.0 },
+  // Tameng: aman dari depan, tapi makan stamina dan bikin lambat.
+  guard: {
+    arc: 140,
+    damageScale: 0.15,
+    staminaPerDamage: 1.2,
+    moveSpeed: 2.2,
+    regenScale: 0.35,
+  },
   feel: {
     buffer: 0.25, // tombol yang dipencet kecepetan tetap diingat selama ini
     perfectWindow: 0.24,

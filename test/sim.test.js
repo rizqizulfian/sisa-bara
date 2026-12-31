@@ -101,3 +101,34 @@ test('a swing damages the boss once, and the last hit wins', () => {
   assert.ok(events.includes('win'));
   assert.equal(world.result, 'won');
 });
+
+test('a raised shield takes most of a frontal hit, paid in stamina', () => {
+  const world = setup();
+  faceOff(world);
+  startBossAttack(world, 'sweep');
+  const events = run(world, 1.1, { guard: true });
+  assert.ok(events.includes('block'), events.join());
+  assert.ok(!events.includes('hurt'));
+  assert.equal(world.player.hp, TUNING.player.hp - Math.round(28 * TUNING.guard.damageScale));
+  assert.ok(world.player.stamina < TUNING.player.stamina);
+});
+
+test('the shield does not cover the back', () => {
+  const world = setup();
+  faceOff(world);
+  world.player.facing = 0;
+  startBossAttack(world, 'sweep');
+  const events = run(world, 1.1, { guard: true });
+  assert.ok(events.includes('hurt'), events.join());
+});
+
+test('blocking without enough stamina breaks the guard', () => {
+  const world = setup();
+  faceOff(world);
+  startBossAttack(world, 'sweep');
+  run(world, world.boss.windup - 0.1, { guard: true });
+  world.player.stamina = 5;
+  const events = run(world, 0.2, { guard: true });
+  assert.ok(events.includes('guardbreak'), events.join());
+  assert.equal(world.player.state, 'hurt');
+});

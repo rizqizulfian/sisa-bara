@@ -42,6 +42,12 @@ canvas.slow { filter: saturate(.25) contrast(1.15); }
   background: radial-gradient(ellipse at center, #0b0c10cc, #0b0c10f2);
   overflow-y: auto;
 }
+@media (min-width: 761px) {
+  #overlay.title {
+    align-items: flex-start; text-align: left; padding-left: 7vw;
+    background: linear-gradient(90deg, #0b0c10f2 25%, #0b0c10b3 42%, #0b0c1000 62%);
+  }
+}
 #title { font-size: clamp(36px, 7vw, 68px); font-weight: 400; letter-spacing: .14em; text-wrap: balance; }
 #overlay.lost #title { color: #c0453c; }
 #overlay.won #title { color: #e8c56a; }

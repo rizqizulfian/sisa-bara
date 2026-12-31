@@ -15,13 +15,14 @@ Buka http://127.0.0.1:5173. Ga perlu `npm install`.
 | WASD | gerak |
 | Space / klik kanan | roll (tanpa arah = backstep) |
 | J / klik kiri | serang |
+| K (tahan) | tahan perisai |
 | Shift | lari |
 | Q / Tab | lock-on |
 | T | panel tuning roll |
 | Esc | jeda |
 | R | ulang |
 
-Gamepad juga bisa: B roll, RB serang, R3 lock-on.
+Gamepad juga bisa: B roll, RB serang, LB perisai, R3 lock-on.
 
 ## Apa yang bikin roll-nya enak
 

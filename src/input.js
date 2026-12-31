@@ -42,6 +42,7 @@ export function createInput(canvas) {
     let y = (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0) - (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0);
     let sprint = held.has('ShiftLeft') || held.has('ShiftRight');
     let turn = mouseX * 0.0045;
+    let guard = held.has('KeyK');
     mouseX = 0;
 
     const pad = navigator.getGamepads?.().find(Boolean);
@@ -59,13 +60,14 @@ export function createInput(canvas) {
       if (tapped(11)) pressed.add('lock');
       if (tapped(0)) pressed.add('confirm');
       if (tapped(9)) pressed.add('pause');
-      sprint ||= down[10] || down[4];
+      sprint ||= down[10];
+      guard ||= down[4];
       padWas = down;
     }
 
     const taps = new Set(pressed);
     pressed.clear();
-    return { x, y, sprint, turn, taps };
+    return { x, y, sprint, guard, turn, taps };
   }
 
   return { read };

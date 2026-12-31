@@ -1,4 +1,4 @@
-// Karakter dibuat dari bentuk dasar dan dianimasikan lewat kode.
+// Boss dibuat dari bentuk dasar dan dianimasikan lewat kode.
 import * as THREE from 'three';
 import { BOSS_ATTACKS } from '../sim/tuning.js';
 
@@ -23,94 +23,6 @@ function pivot(x, y, z, parent) {
   group.rotation.order = 'YXZ';
   parent.add(group);
   return group;
-}
-
-export function createWanderer() {
-  const cloth = material(0x5c6b7d);
-  const cloak = material(0x8d2f27, { side: THREE.DoubleSide });
-  const skin = material(0xc9a489);
-  const steel = material(0xd8dee8, { metalness: 0.65, roughness: 0.3 });
-  const leather = material(0x2f2721);
-
-  const root = new THREE.Group();
-  const tumble = pivot(0, 0.75, 0, root);
-  const body = pivot(0, -0.75, 0, tumble);
-
-  const legs = [-0.14, 0.14].map((x) => {
-    const hip = pivot(x, 0.72, 0, body);
-    part(new THREE.BoxGeometry(0.18, 0.72, 0.2), leather, 0, -0.36, 0, hip);
-    return hip;
-  });
-  part(new THREE.CapsuleGeometry(0.25, 0.4, 4, 10), cloth, 0, 1.08, 0, body);
-  part(new THREE.SphereGeometry(0.18, 12, 10), skin, 0, 1.6, 0.02, body);
-  part(new THREE.ConeGeometry(0.26, 0.42, 10), cloak, 0, 1.76, -0.04, body);
-  const cape = pivot(0, 1.42, -0.22, body);
-  part(new THREE.PlaneGeometry(0.62, 0.95), cloak, 0, -0.47, 0, cape);
-
-  const arm = pivot(0.34, 1.26, 0, body);
-  part(new THREE.BoxGeometry(0.11, 0.11, 0.4), cloth, 0, 0, 0.2, arm);
-  part(new THREE.BoxGeometry(0.26, 0.06, 0.06), leather, 0, 0, 0.44, arm);
-  const blade = part(new THREE.BoxGeometry(0.07, 0.025, 1.05), steel, 0, 0, 0.98, arm);
-  part(new THREE.BoxGeometry(0.11, 0.5, 0.11), cloth, -0.34, 1.08, 0, body);
-
-  let stride = 0;
-
-  function pose(p, tuning, dt) {
-    root.position.set(p.x, 0, p.z);
-    root.rotation.y = p.facing;
-    tumble.rotation.set(0, 0, 0);
-    tumble.position.y = 0.75;
-    body.scale.set(1, 1, 1);
-    body.position.y = -0.75;
-    legs.forEach((leg) => (leg.rotation.x = 0));
-    cape.rotation.x = 0.12;
-    arm.rotation.set(0.75, 0.15, 0);
-
-    if (p.state === 'roll') {
-      const k = clamp01(p.time / (tuning.roll.duration * 0.78));
-      const tuck = Math.sin(Math.PI * k);
-      tumble.rotation.x = Math.PI * 2 * outQuad(k);
-      tumble.position.y = 0.75 - 0.3 * tuck;
-      body.scale.set(1 + 0.12 * tuck, 1 - 0.34 * tuck, 1 + 0.12 * tuck);
-      body.position.y = -0.75 * (1 - 0.34 * tuck);
-      legs.forEach((leg) => (leg.rotation.x = -1.5 * tuck));
-      cape.rotation.x = 0.12 + tuck;
-    } else if (p.state === 'backstep') {
-      const k = clamp01(p.time / tuning.backstep.duration);
-      const hop = Math.sin(Math.PI * k);
-      tumble.position.y = 0.75 + 0.22 * hop;
-      tumble.rotation.x = -0.35 * hop;
-      legs[0].rotation.x = -0.7 * hop;
-      legs[1].rotation.x = 0.4 * hop;
-      cape.rotation.x = -0.5 * hop;
-    } else if (p.state === 'attack') {
-      const { activeStart, activeEnd, duration } = tuning.attack;
-      const side = p.combo === 1 ? -1 : 1;
-      let yaw;
-      if (p.time < activeStart) yaw = lerp(0.15, 2.0 * side, smooth(p.time / activeStart));
-      else if (p.time < activeEnd) yaw = lerp(2.0 * side, -2.0 * side, outQuad((p.time - activeStart) / (activeEnd - activeStart)));
-      else yaw = lerp(-2.0 * side, 0.15, smooth((p.time - activeEnd) / (duration - activeEnd)));
-      arm.rotation.set(0.1, yaw, 0);
-      tumble.rotation.y = yaw * 0.25;
-      tumble.rotation.x = p.time < activeStart ? -0.1 : 0.18;
-    } else if (p.state === 'hurt') {
-      const k = 1 - clamp01(p.time / 0.5);
-      tumble.rotation.x = -0.6 * k;
-    } else if (p.state === 'dead') {
-      const k = smooth(p.time / 0.9);
-      tumble.rotation.x = -1.55 * k;
-      tumble.position.y = 0.75 - 0.55 * k;
-    } else if (p.state === 'run') {
-      stride += dt * p.speed * 2.1;
-      legs[0].rotation.x = Math.sin(stride) * 0.75;
-      legs[1].rotation.x = -legs[0].rotation.x;
-      body.position.y += Math.abs(Math.cos(stride)) * 0.05;
-      tumble.rotation.x = p.speed > 5 ? 0.24 : 0.1;
-      cape.rotation.x = 0.35 + p.speed * 0.06;
-    }
-  }
-
-  return { root, pose, blade };
 }
 
 const REST = { yaw: 0.55, pitch: -0.35 };

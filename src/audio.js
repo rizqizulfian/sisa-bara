@@ -92,6 +92,15 @@ export function createAudio() {
       tone({ from: 440, to: 110, length: 0.6, volume: 0.4, type: 'square' });
       noise({ from: 3000, to: 300, length: 0.45, volume: 0.45 });
     },
+    block() {
+      tone({ from: 880, to: 620, length: 0.18, volume: 0.35, type: 'square' });
+      noise({ from: 5000, to: 1500, length: 0.12, volume: 0.55, type: 'highpass' });
+      tone({ from: 120, to: 60, length: 0.2, volume: 0.6 });
+    },
+    guardbreak() {
+      tone({ from: 320, to: 70, length: 0.5, volume: 0.6, type: 'square' });
+      noise({ from: 3500, to: 200, length: 0.4, volume: 0.65 });
+    },
     nostamina() {
       tone({ from: 160, length: 0.09, volume: 0.25, type: 'square' });
     },

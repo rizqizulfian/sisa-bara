@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { TUNING } from './sim/tuning.js';
 import { createWorld, step, invulnerable, attackShape } from './sim/world.js';
 import { createStage } from './render/scene.js';
-import { createWanderer, createWarden } from './render/actors.js';
+import { createWarden } from './render/actors.js';
+import { createHero } from './render/hero.js';
 import { createEffects, createTelegraph } from './render/fx.js';
 import { createAudio } from './audio.js';
 import { createInput } from './input.js';
@@ -37,7 +38,7 @@ for (const [group, key] of SLIDERS) {
 }
 
 const { renderer, scene, camera, update: updateStage } = createStage(canvas, tuning.arena.radius);
-const hero = createWanderer();
+const hero = createHero();
 const warden = createWarden();
 scene.add(hero.root, warden.root);
 const fx = createEffects(scene);
@@ -122,6 +123,11 @@ function react(event) {
   } else if (event.type === 'hit') {
     fx.sparks(event.x, 1.6, event.z, 0xffc266, 18);
     shake = Math.max(shake, 0.12);
+  } else if (event.type === 'block' || event.type === 'guardbreak') {
+    hero.guardHit();
+    fx.sparks(p.x + Math.sin(p.facing) * 0.6, 1.2, p.z + Math.cos(p.facing) * 0.6, 0xffd98a, 22);
+    shake = Math.max(shake, 0.18);
+    if (event.type === 'guardbreak') call('PERISAI JEBOL', '#e0776b');
   } else if (event.type === 'hurt') {
     flash('#c0201a', 0.9, 450);
     fx.sparks(p.x, 1.1, p.z, 0xe0473a, 14);
@@ -143,8 +149,27 @@ function react(event) {
   else if (event.type === 'enrage') call('BARANYA MENYALA', '#ff7a4d');
 }
 
+// Layar judul: kamera di depan si Pengembara, biar wajahnya kelihatan.
+function showcase() {
+  const { player: p } = world;
+  const wide = innerWidth > 760;
+  const sway = calm.matches ? 0 : Math.sin(performance.now() / 4200) * 0.22;
+  const angle = p.facing + 0.42 + sway;
+  const distance = wide ? 3.3 : 4.6;
+  camera.position.set(p.x + Math.sin(angle) * distance, 1.55, p.z + Math.cos(angle) * distance);
+  // Geser titik pandang supaya karakternya ada di kanan, teks di kiri.
+  const aside = wide ? 0.8 : 0;
+  camera.lookAt(p.x - Math.cos(angle) * aside, wide ? 1.1 : 1.9, p.z + Math.sin(angle) * aside);
+  camera.fov = 42;
+  camera.updateProjectionMatrix();
+}
+
 function updateCamera(turn, dt) {
   const { player: p, boss: b } = world;
+  if (mode === 'title') {
+    showcase(dt);
+    return;
+  }
   const locked = lock && b.state !== 'dead';
   if (locked) {
     const want = Math.atan2(b.x - p.x, b.z - p.z);
@@ -256,7 +281,7 @@ function frame(now) {
     pendingAttack ||= taps.has('attack');
     accumulator += dt;
     while (accumulator >= STEP) {
-      const events = step(world, { move, dodge: pendingDodge, attack: pendingAttack, sprint: controls.sprint, lock }, STEP);
+      const events = step(world, { move, dodge: pendingDodge, attack: pendingAttack, sprint: controls.sprint, guard: controls.guard, lock }, STEP);
       pendingDodge = pendingAttack = false;
       events.forEach(react);
       accumulator -= STEP;
@@ -275,7 +300,7 @@ function frame(now) {
   const { player: p, boss: b } = world;
   const frozen = mode === 'paused' || world.stop > 0;
   const animDt = frozen ? 0 : dt * (world.slow > 0 ? tuning.feel.perfectScale : 1);
-  hero.pose(p, tuning, animDt);
+  hero.pose(p, tuning, animDt, b);
   warden.pose(b, animDt);
 
   ghostClock -= animDt;

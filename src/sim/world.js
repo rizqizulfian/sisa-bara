@@ -6,6 +6,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const eased = (p, k) => 1 - Math.pow(1 - clamp(p, 0, 1), k);
 const isDodge = (state) => state === 'roll' || state === 'backstep';
+const isFree = (state) => state === 'idle' || state === 'run' || state === 'guard';
 
 export function createWorld(tuning = TUNING, random = Math.random) {
   return {
@@ -112,7 +113,7 @@ function moveActor(world, actor, dx, dz, radius) {
 
 function canDodge(world) {
   const { player: p, tuning: t } = world;
-  if (p.state === 'idle' || p.state === 'run') return true;
+  if (isFree(p.state)) return true;
   if (isDodge(p.state)) return p.time >= t[p.state].cancelRoll;
   if (p.state === 'attack') return p.time >= t.attack.cancelRoll;
   if (p.state === 'hurt') return p.time >= 0.32;
@@ -121,7 +122,7 @@ function canDodge(world) {
 
 function canAttack(world) {
   const { player: p, tuning: t } = world;
-  if (p.state === 'idle' || p.state === 'run') return true;
+  if (isFree(p.state)) return true;
   if (isDodge(p.state)) return p.time >= t[p.state].cancelAttack;
   if (p.state === 'attack') return p.time >= t.attack.cancelAttack;
   return false;
@@ -216,6 +217,16 @@ function updatePlayer(world, input, dt) {
     if (p.time >= t.attack.duration) setState(p, 'idle');
   } else if (p.state === 'hurt') {
     if (p.time >= 0.5) setState(p, 'idle');
+  } else if (input.guard && p.stamina > 0) {
+    p.state = 'guard';
+    if (moving) {
+      const length = Math.max(1, Math.hypot(input.move.x, input.move.z));
+      const speed = t.guard.moveSpeed;
+      moveActor(world, p, (input.move.x / length) * speed * dt, (input.move.z / length) * speed * dt, t.player.radius);
+      p.speed = speed;
+    }
+    const want = input.lock ? Math.atan2(b.x - p.x, b.z - p.z) : moving ? Math.atan2(input.move.x, input.move.z) : p.facing;
+    p.facing += angleDiff(want, p.facing) * Math.min(1, dt * 16);
   } else {
     if (moving) {
       const sprinting = input.sprint && p.stamina > 0;
@@ -236,8 +247,9 @@ function updatePlayer(world, input, dt) {
   }
 
   if (p.regenWait > 0) p.regenWait -= dt;
-  else if (p.state === 'idle' || p.state === 'run') {
-    p.stamina = Math.min(t.player.stamina, p.stamina + t.player.staminaRegen * dt);
+  else if (isFree(p.state)) {
+    const rate = t.player.staminaRegen * (p.state === 'guard' ? t.guard.regenScale : 1);
+    p.stamina = Math.min(t.player.stamina, p.stamina + rate * dt);
   }
 }
 
@@ -339,6 +351,10 @@ function resolveBossHit(world) {
   }
 
   b.resolved = true;
+  if (blocks(world)) {
+    block(world, BOSS_ATTACKS[b.attack].damage);
+    return;
+  }
   const damage = BOSS_ATTACKS[b.attack].damage;
   p.hp = Math.max(0, p.hp - damage);
   p.buffered = null;
@@ -346,11 +362,35 @@ function resolveBossHit(world) {
   world.stop = t.feel.hurtStop;
   if (world.clock - p.dodgeAt < 0.9) emit(world, 'early');
   emit(world, 'hurt', { damage });
-  if (p.hp <= 0) {
-    setState(p, 'dead');
-    world.result = 'lost';
-    emit(world, 'death');
-  } else {
+  if (p.hp <= 0) die(world);
+  else setState(p, 'hurt');
+}
+
+function die(world) {
+  setState(world.player, 'dead');
+  world.result = 'lost';
+  emit(world, 'death');
+}
+
+function blocks(world) {
+  const { player: p, boss: b, tuning: t } = world;
+  if (p.state !== 'guard') return false;
+  const off = Math.abs(angleDiff(Math.atan2(b.x - p.x, b.z - p.z), p.facing));
+  return off <= (t.guard.arc * Math.PI) / 360;
+}
+
+// Tangkisan: sebagian kecil damage tembus. Stamina habis = perisai jebol.
+function block(world, power) {
+  const { player: p, tuning: t } = world;
+  const damage = Math.round(power * t.guard.damageScale);
+  p.hp = Math.max(0, p.hp - damage);
+  spend(world, power * t.guard.staminaPerDamage);
+  world.stop = t.feel.hitStop;
+  const broken = p.stamina <= 0;
+  emit(world, broken ? 'guardbreak' : 'block', { damage });
+  if (p.hp <= 0) die(world);
+  else if (broken) {
+    p.buffered = null;
     setState(p, 'hurt');
   }
 }
