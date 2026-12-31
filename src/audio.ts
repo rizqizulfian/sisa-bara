@@ -2,9 +2,61 @@
 // Tiap efek disusun dari beberapa lapis (badan, serangan, ekor) dengan sedikit acak,
 // lalu lewat gema arena dan limiter.
 import { BOSS_ATTACKS } from './sim/tuning.ts';
+import type { AttackName, BossAttack, EventData, EventName, MoveName, World } from './sim/types.ts';
 
-const rand = (lo, hi) => lo + Math.random() * (hi - lo);
-const jitter = (value, amount = 0.06) => value * rand(1 - amount, 1 + amount);
+type Gait = 'run' | 'sprint' | 'guard';
+/** Isi event dari sim, plus lama ancang-ancang yang sebenarnya. */
+type SoundData = EventData & { windup?: number };
+type Recipe =
+  | [key: string, name: 'step', data: Gait, seconds: number, variations: number]
+  | [key: string, name: EventName, data: SoundData, seconds: number, variations: number];
+
+interface Voice {
+  out: GainNode;
+  t: number;
+}
+interface Layer {
+  at?: number;
+  from: number;
+  to?: number;
+  gain: number;
+  attack?: number;
+  length: number;
+}
+interface NoiseLayer extends Layer {
+  type?: BiquadFilterType;
+  peak?: number;
+  peakAt?: number;
+  q?: number;
+}
+interface ToneLayer extends Layer {
+  type?: OscillatorType;
+  dirt?: boolean;
+  cutoff?: number;
+  detune?: number;
+}
+interface GrainLayer {
+  at?: number;
+  count: number;
+  span: number;
+  from: number;
+  to: number;
+  gain: number;
+  size?: number;
+  type?: BiquadFilterType;
+  q?: number;
+}
+interface GrowlLayer extends Layer {
+  to: number;
+  formant?: number;
+}
+interface AudioOptions {
+  context?: OfflineAudioContext | null;
+  shared?: { noise: AudioBuffer; impulse: AudioBuffer } | null;
+}
+
+const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
+const jitter = (value: number, amount = 0.06) => value * rand(1 - amount, 1 + amount);
 const TAU = Math.PI * 2;
 // Ruang kosong di awal tiap render, karena ada suara yang dimajukan sedikit.
 const LEAD = 0.025;
@@ -12,29 +64,29 @@ const LEAD = 0.025;
 // Tiap efek dirender sekali di latar belakang, lalu tinggal diputar. Mensintesis
 // puluhan osilator langsung saat boss menyerang bikin fps turun.
 // [kunci, nama, data event, panjang (detik), jumlah variasi]
-const RECIPES = [
-  ...['attack', 'attack2', 'attack3', 'rollAttack', 'heavy'].map((move) => [`swing:${move}`, 'swing', { move, rollAttack: move === 'rollAttack' }, 2, 2]),
+const RECIPES: Recipe[] = [
+  ...(['attack', 'attack2', 'attack3', 'rollAttack', 'heavy'] as const).map((move): Recipe => [`swing:${move}`, 'swing', { move, rollAttack: move === 'rollAttack' }, 2, 2]),
   ['hit:light', 'hit', { damage: 16 }, 2, 3],
   ['hit:heavy', 'hit', { damage: 28 }, 2.4, 2],
   ['hurt:light', 'hurt', { damage: 24 }, 2.2, 2],
   ['hurt:heavy', 'hurt', { damage: 40 }, 2.2, 1],
-  ...['run', 'sprint', 'guard'].map((gait) => [`step:${gait}`, 'step', gait, 1, 3]),
-  ...Object.entries(BOSS_ATTACKS).flatMap(([attack, { windup, air = 0 }]) => [
+  ...(['run', 'sprint', 'guard'] as const).map((gait): Recipe => [`step:${gait}`, 'step', gait, 1, 3]),
+  ...(Object.entries(BOSS_ATTACKS) as [AttackName, BossAttack][]).flatMap(([attack, { windup, air = 0 }]): Recipe[] => [
     [`windup:${attack}`, 'windup', { attack, windup }, windup + air + 1.6, 1],
     [`strike:${attack}`, 'strike', { attack }, 2.8, 1],
   ]),
   ['roll', 'roll', {}, 1.8, 2],
   ['block', 'block', {}, 2.2, 2],
-  ...['backstep', 'evade', 'nostamina', 'early', 'late', 'parry', 'perfect', 'guardbreak', 'stagger'].map((name) => [name, name, {}, 2.8, 1]),
+  ...(['backstep', 'evade', 'nostamina', 'early', 'late', 'parry', 'perfect', 'guardbreak', 'stagger'] as const).map((name): Recipe => [name, name, {}, 2.8, 1]),
   ['enrage', 'enrage', {}, 3.6, 1],
   ['death', 'death', {}, 5, 1],
   ['win', 'win', {}, 5, 1],
 ];
 
-function recipeKey(name, data = {}) {
+function recipeKey(name: EventName, data: SoundData = {}) {
   if (name === 'swing') return `swing:${data.move ?? 'attack'}`;
-  if (name === 'hit') return data.damage >= 24 ? 'hit:heavy' : 'hit:light';
-  if (name === 'hurt') return data.damage > 32 ? 'hurt:heavy' : 'hurt:light';
+  if (name === 'hit') return (data.damage ?? 0) >= 24 ? 'hit:heavy' : 'hit:light';
+  if (name === 'hurt') return (data.damage ?? 0) > 32 ? 'hurt:heavy' : 'hurt:light';
   if (name === 'windup' || name === 'strike') return `${name}:${data.attack}`;
   return name;
 }
@@ -43,32 +95,36 @@ function recipeKey(name, data = {}) {
  * `context` opsional, buat merender suara lewat OfflineAudioContext. `shared`
  * dipakai proses render di atas: noise dan gema dipinjam, tanpa limiter dan ambience.
  */
-export function createAudio({ context = null, shared = null } = {}) {
-  const baked = new Map();
-  let ctx = null;
-  let bus = null;
-  let reverb = null;
-  let noiseBuffer = null;
-  let drive = null;
-  let ambient = null;
-  let bossVoice = null;
-  let lastWorld = null;
+export function createAudio({ context = null, shared = null }: AudioOptions = {}) {
+  const baked = new Map<string, AudioBuffer[]>();
+  // Kosong sampai unlock(); yang bisa jalan sebelum itu mengecek `ctx` dulu.
+  let ctx!: BaseAudioContext;
+  let bus!: GainNode;
+  let reverb!: ConvolverNode;
+  let noiseBuffer!: AudioBuffer;
+  let drive!: Float32Array<ArrayBuffer>;
+  // Konteks yang bunyi ke speaker; null saat merender di latar belakang.
+  let speaker: AudioContext | null = null;
+  let ambient: { near(closeness: number): void } | null = null;
+  let bossVoice: Pick<Voice, 'out'> | null = null;
+  let lastWorld: World | null = null;
   let stride = 0;
   let shuffle = 0;
 
   function unlock() {
     if (!ctx) {
-      ctx = context ?? new AudioContext();
+      if (!context) speaker = new AudioContext();
+      ctx = context ?? speaker!;
       build();
-      if (!context) {
+      if (speaker) {
         // Tab disembunyikan: api dan angin ikut diam.
         document.addEventListener('visibilitychange', () => {
-          if (document.hidden) ctx.suspend();
-          else ctx.resume();
+          if (document.hidden) speaker?.suspend();
+          else speaker?.resume();
         });
       }
     }
-    if (!context) ctx.resume();
+    speaker?.resume();
   }
 
   function build() {
@@ -109,22 +165,21 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   // Gema arena batu terbuka: pantulan awal pendek, ekor gelap.
-  function makeImpulse() {
+  function makeImpulse(target = ctx) {
     let smoothed = 0;
     return makeBuffer(1.8, 2, (i, rate) => {
       const t = i / rate - 0.018;
       if (t < 0) return 0;
       smoothed += (rand(-1, 1) - smoothed) * Math.max(0.08, 0.7 - t * 0.6);
       return smoothed * Math.exp(-t * 3.6);
-    });
+    }, target);
   }
 
   async function bake() {
     const rate = 44100;
     // Konteks sementara ini cuma dipakai buat membuat noise dan gema bersama.
-    ctx = new OfflineAudioContext(1, 1, rate);
-    const pool = { noise: makeBuffer(2, 1, () => rand(-1, 1)), impulse: makeImpulse() };
-    ctx = null;
+    const scratch = new OfflineAudioContext(1, 1, rate);
+    const pool = { noise: makeBuffer(2, 1, () => rand(-1, 1), scratch), impulse: makeImpulse(scratch) };
     for (const [key, name, data, seconds, variations] of RECIPES) {
       for (let n = 0; n < variations; n++) {
         const offline = new OfflineAudioContext(2, Math.ceil(rate * seconds), rate);
@@ -139,7 +194,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Buang ekor yang sudah tak terdengar, dan haluskan ujungnya. */
-  function trimmed(buffer) {
+  function trimmed(buffer: AudioBuffer) {
     const channels = [0, 1].map((c) => buffer.getChannelData(c));
     let end = buffer.length;
     while (end > 2000 && channels.every((data) => Math.abs(data[end - 1]) < 0.0008)) end--;
@@ -153,7 +208,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Putar hasil render. Mengembalikan null kalau belum siap. */
-  function playBaked(key, speed) {
+  function playBaked(key: string, speed?: number) {
     const takes = baked.get(key);
     if (!takes) return null;
     const source = ctx.createBufferSource();
@@ -165,28 +220,28 @@ export function createAudio({ context = null, shared = null } = {}) {
     return { out };
   }
 
-  function makeBuffer(seconds, channels, sample) {
-    const buffer = ctx.createBuffer(channels, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+  function makeBuffer(seconds: number, channels: number, sample: (i: number, rate: number) => number, target = ctx) {
+    const buffer = target.createBuffer(channels, Math.floor(target.sampleRate * seconds), target.sampleRate);
     for (let c = 0; c < channels; c++) {
       const data = buffer.getChannelData(c);
-      for (let i = 0; i < data.length; i++) data[i] = sample(i, ctx.sampleRate);
+      for (let i = 0; i < data.length; i++) data[i] = sample(i, target.sampleRate);
     }
     return buffer;
   }
 
-  function curve(shape) {
+  function curve(shape: (x: number) => number) {
     const points = new Float32Array(1025);
     for (let i = 0; i < points.length; i++) points[i] = shape((i / 512) - 1);
     return points;
   }
 
-  function gainNode(value) {
+  function gainNode(value: number) {
     const node = ctx.createGain();
     node.gain.value = value;
     return node;
   }
 
-  function filterNode(type, frequency, q = 0.7) {
+  function filterNode(type: BiquadFilterType, frequency: number, q = 0.7) {
     const node = ctx.createBiquadFilter();
     node.type = type;
     node.frequency.value = frequency;
@@ -195,7 +250,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Satu kejadian suara: semua lapisnya lewat sini, dengan kiriman gema sendiri. */
-  function voice(room = 0.2, level = 1) {
+  function voice(room = 0.2, level = 1): Voice {
     const out = gainNode(level * rand(0.9, 1.08));
     out.connect(bus);
     if (room > 0) {
@@ -206,7 +261,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   // Selubung: naik linear, turun eksponensial, lalu benar-benar nol.
-  function shapeGain(start, peak, attack, length) {
+  function shapeGain(start: number, peak: number, attack: number, length: number) {
     const node = ctx.createGain();
     node.gain.setValueAtTime(0, start);
     node.gain.linearRampToValueAtTime(peak, start + attack);
@@ -215,7 +270,7 @@ export function createAudio({ context = null, shared = null } = {}) {
     return node;
   }
 
-  function sweep(param, start, from, to, length, peak, peakAt) {
+  function sweep(param: AudioParam, start: number, from: number, to: number, length: number, peak?: number, peakAt = 0.5) {
     param.setValueAtTime(from, start);
     if (peak) {
       param.exponentialRampToValueAtTime(peak, start + length * peakAt);
@@ -224,7 +279,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Noise tersaring. `peak` bikin sapuan naik lalu turun (buat desing). */
-  function noise(v, { at = 0, type = 'bandpass', from, to = from, peak, peakAt = 0.5, q = 0.8, gain, attack = 0.004, length }) {
+  function noise(v: Voice, { at = 0, type = 'bandpass', from, to = from, peak, peakAt = 0.5, q = 0.8, gain, attack = 0.004, length }: NoiseLayer) {
     const start = v.t + at;
     const source = ctx.createBufferSource();
     source.buffer = noiseBuffer;
@@ -238,13 +293,13 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Osilator dengan nada meluncur. `dirt` menambah distorsi, `cutoff` meredam. */
-  function tone(v, { at = 0, type = 'sine', from, to = from, gain, attack = 0.003, length, dirt = false, cutoff, detune = 0.04 }) {
+  function tone(v: Voice, { at = 0, type = 'sine', from, to = from, gain, attack = 0.003, length, dirt = false, cutoff, detune = 0.04 }: ToneLayer) {
     const start = v.t + at;
     const osc = ctx.createOscillator();
     osc.type = type;
     const scale = jitter(1, detune);
     sweep(osc.frequency, start, from * scale, to * scale, length);
-    let node = osc;
+    let node: AudioNode = osc;
     if (dirt) {
       const shaper = ctx.createWaveShaper();
       shaper.curve = drive;
@@ -257,13 +312,13 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Benda berat menghantam: nada jatuh plus debum noise. */
-  function thump(v, { at = 0, from = 140, to = 42, gain = 0.7, length = 0.22 }) {
+  function thump(v: Voice, { at = 0, from = 140, to = 42, gain = 0.7, length = 0.22 }: Partial<Layer>) {
     tone(v, { at, from, to, gain, length });
     noise(v, { at, type: 'lowpass', from: from * 7, to: from, gain: gain * 0.55, length: length * 0.6 });
   }
 
   /** Logam: beberapa nada tak selaras, yang tinggi padam duluan. */
-  function metal(v, { at = 0, base, gain, length }) {
+  function metal(v: Voice, { at = 0, base, gain, length }: { at?: number; base: number; gain: number; length: number }) {
     const partials = [1, 1.47, 2.09, 2.86, 3.93, 5.43];
     const pitch = jitter(base, 0.05);
     partials.forEach((ratio, i) => {
@@ -272,7 +327,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Butiran acak: kerikil, gemerincing zirah, retakan. */
-  function grains(v, { at = 0, count, span, from, to, gain, size = 0.025, type = 'bandpass', q = 2 }) {
+  function grains(v: Voice, { at = 0, count, span, from, to, gain, size = 0.025, type = 'bandpass', q = 2 }: GrainLayer) {
     for (let i = 0; i < count; i++) {
       noise(v, {
         at: at + (span * (i + Math.random())) / count,
@@ -287,7 +342,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** Geraman si Penjaga: dua gergaji sumbang lewat formant, bergetar. */
-  function growl(v, { at = 0, from, to, gain, length, attack = 0.08, formant = 480 }) {
+  function growl(v: Voice, { at = 0, from, to, gain, length, attack = 0.08, formant = 480 }: GrowlLayer) {
     const start = v.t + at;
     const body = gainNode(1);
     const throat = filterNode('lowpass', formant * 2.2, 1);
@@ -316,7 +371,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   // Lonceng perunggu buat momen penting.
-  function bell(v, { at = 0, freq, gain, length }) {
+  function bell(v: Voice, { at = 0, freq, gain, length }: { at?: number; freq: number; gain: number; length: number }) {
     [[1, 1], [2.0, 0.45], [2.76, 0.3], [5.4, 0.12]].forEach(([ratio, level], i) => {
       tone(v, { at, from: freq * ratio, gain: gain * level, length: length / (1 + i * 0.5), detune: 0.002, attack: 0.004 });
     });
@@ -331,7 +386,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   // Ancang-ancang: suaranya membengkak sepanjang windup, jadi timing bisa didengar.
-  const windups = {
+  const windups: Record<AttackName, (v: Voice, length: number) => void> = {
     sweep(v, length) {
       growl(v, { from: 72, to: 110, gain: 0.3, length: length + 0.1, attack: length * 0.8 });
       grains(v, { count: 9, span: length * 0.8, from: 900, to: 2600, gain: 0.07 });
@@ -354,7 +409,7 @@ export function createAudio({ context = null, shared = null } = {}) {
       growl(v, { from: 80, to: 140, gain: 0.3, length: length + 0.1, attack: length * 0.7, formant: 560 });
       // Lepas landas, lalu desing badan besar di udara.
       thump(v, { at: length, from: 110, to: 45, gain: 0.45 });
-      noise(v, { at: length, from: 250, peak: 1300, peakAt: 0.55, to: 350, q: 1.2, gain: 0.4, attack: 0.25, length: BOSS_ATTACKS.leap.air + 0.05 });
+      noise(v, { at: length, from: 250, peak: 1300, peakAt: 0.55, to: 350, q: 1.2, gain: 0.4, attack: 0.25, length: BOSS_ATTACKS.leap.air! + 0.05 });
     },
     nova(v, length) {
       growl(v, { from: 48, to: 120, gain: 0.32, length: length + 0.15, attack: length * 0.9, formant: 520 });
@@ -364,13 +419,13 @@ export function createAudio({ context = null, shared = null } = {}) {
     },
   };
 
-  function swipe(v, weight) {
+  function swipe(v: Voice, weight: number) {
     noise(v, { from: 160 / weight, peak: 1100 / weight, to: 220 / weight, q: 1.4, gain: 0.55 * weight, attack: 0.08, length: 0.3 });
     noise(v, { type: 'highpass', from: 1800, peak: 3200, to: 1500, gain: 0.09, attack: 0.07, length: 0.22 });
     thump(v, { at: 0.06, from: 95 / weight, to: 40, gain: 0.3 * weight });
   }
 
-  const strikes = {
+  const strikes: Record<AttackName, (v: Voice) => void> = {
     sweep(v) {
       swipe(v, 1.15);
       grains(v, { at: 0.05, count: 10, span: 0.25, from: 700, to: 2400, gain: 0.12 });
@@ -401,7 +456,7 @@ export function createAudio({ context = null, shared = null } = {}) {
     },
   };
 
-  const sounds = {
+  const sounds: Record<EventName, (data?: SoundData) => void> = {
     roll() {
       const v = voice(0.14, 1.3);
       // Dorongan kaki, kain berdesir, badan berguling di batu, mendarat.
@@ -419,10 +474,11 @@ export function createAudio({ context = null, shared = null } = {}) {
       thump(v, { at: 0.2, from: 130, to: 60, gain: 0.32, length: 0.12 });
       noise(v, { at: 0.21, from: 1800, to: 700, gain: 0.14, length: 0.14 });
     },
-    swing({ move, rollAttack } = {}) {
+    swing({ move, rollAttack }: SoundData = {}) {
       const v = voice(0.16, 2.1);
       // Desing digeser sampai pas dengan saat bilahnya aktif, tiap gerakan beda.
-      v.t += { attack2: -0.02, attack3: 0.1, rollAttack: -0.02, heavy: 0.28 }[move] ?? 0;
+      const delays: Partial<Record<MoveName, number>> = { attack2: -0.02, attack3: 0.1, rollAttack: -0.02, heavy: 0.28 };
+      v.t += delays[move ?? 'attack'] ?? 0;
       const heavy = move === 'heavy' ? 1.6 : move === 'attack3' || rollAttack ? 1.3 : 1;
       // Puncak desing pas pedangnya aktif (sekitar 0,2 detik).
       noise(v, { at: 0.1, from: 500 / heavy, peak: 3000 / heavy, to: 900, peakAt: 0.55, q: 2.2, gain: 0.55 * heavy, attack: 0.09, length: 0.22 });
@@ -439,7 +495,7 @@ export function createAudio({ context = null, shared = null } = {}) {
       bell(v, { at: 0.02, freq: 1568, gain: 0.14, length: 0.9 });
       thump(v, { from: 160, to: 60, gain: 0.45, length: 0.16 });
     },
-    hit({ damage = 16 } = {}) {
+    hit({ damage = 16 }: SoundData = {}) {
       const heavy = damage >= 24;
       const v = voice(heavy ? 0.3 : 0.2, 1.8);
       // Tajam di awal, daging/zirah di tengah, debum di bawah.
@@ -481,7 +537,7 @@ export function createAudio({ context = null, shared = null } = {}) {
       grains(v, { at: 0.03, count: 18, span: 0.4, from: 1500, to: 6000, gain: 0.2, size: 0.02 });
       thump(v, { from: 120, to: 32, gain: 0.8, length: 0.45 });
     },
-    hurt({ damage = 28 } = {}) {
+    hurt({ damage = 28 }: SoundData = {}) {
       const v = voice(0.2, 1.6);
       const weight = damage > 32 ? 1.15 : 1;
       thump(v, { from: 180, to: 36, gain: 0.85 * weight, length: 0.34 });
@@ -508,17 +564,16 @@ export function createAudio({ context = null, shared = null } = {}) {
       const v = voice(0.1);
       tone(v, { at: 0.02, type: 'triangle', from: 260, to: 175, gain: 0.14, length: 0.2 });
     },
-    windup({ attack, windup } = {}) {
+    windup({ attack = 'sweep', windup }: SoundData = {}) {
       cancelBoss();
       const v = voice(0.3);
-      const name = windups[attack] ? attack : 'sweep';
-      windups[name](v, windup ?? BOSS_ATTACKS[name].windup);
+      windups[attack](v, windup ?? BOSS_ATTACKS[attack].windup);
       bossVoice = v;
     },
-    strike({ attack } = {}) {
+    strike({ attack = 'sweep' }: SoundData = {}) {
       const big = attack === 'slam' || attack === 'leap' || attack === 'nova';
       const v = voice(big ? 0.45 : 0.25, big ? 1.15 : 1.6);
-      (strikes[attack] ?? strikes.sweep)(v);
+      strikes[attack](v);
     },
     stagger() {
       cancelBoss();
@@ -563,7 +618,7 @@ export function createAudio({ context = null, shared = null } = {}) {
   };
 
   /** Satu langkah: tumit, gesekan kerikil, dan sedikit zirah. */
-  function footstep(gait) {
+  function footstep(gait: Gait) {
     if (playBaked(`step:${gait}`)) return;
     const sprint = gait === 'sprint';
     const soft = gait === 'guard';
@@ -576,11 +631,11 @@ export function createAudio({ context = null, shared = null } = {}) {
 
   // Air dan angin: beberapa loop, volumenya diatur dari posisi pemain.
   function createAmbient() {
-    const loop = (buffer, ...chain) => {
+    const loop = (buffer: AudioBuffer, ...chain: AudioNode[]) => {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.loop = true;
-      chain.reduce((from, to) => from.connect(to), source);
+      chain.reduce<AudioNode>((from, to) => from.connect(to), source);
       source.start();
     };
 
@@ -614,7 +669,7 @@ export function createAudio({ context = null, shared = null } = {}) {
     loop(noiseBuffer, windFilter, wind, bus);
     wind.gain.setTargetAtTime(0.05, ctx.currentTime, 1.5);
     // Dua LFO pelan yang ga sinkron, jadi hembusannya ga terdengar berulang.
-    for (const [rate, amount, target] of [[0.07, 110, windFilter.frequency], [0.113, 0.022, wind.gain]]) {
+    for (const [rate, amount, target] of [[0.07, 110, windFilter.frequency], [0.113, 0.022, wind.gain]] as const) {
       const lfo = ctx.createOscillator();
       lfo.frequency.value = rate;
       lfo.connect(gainNode(amount)).connect(target);
@@ -623,7 +678,7 @@ export function createAudio({ context = null, shared = null } = {}) {
 
     let level = -1;
     return {
-      near(closeness) {
+      near(closeness: number) {
         if (Math.abs(closeness - level) < 0.02) return;
         level = closeness;
         lap.gain.setTargetAtTime(0.06 + closeness * 0.2, ctx.currentTime, 0.2);
@@ -636,7 +691,7 @@ export function createAudio({ context = null, shared = null } = {}) {
    * Dipanggil tiap frame: langkah kaki dan jarak ke tepi air.
    * `dt` waktu animasi, supaya irama langkah sama dengan kaki di layar.
    */
-  function update(world, dt) {
+  function update(world: World, dt: number) {
     if (!ctx) return;
     if (world !== lastWorld) {
       cancelBoss();
@@ -645,7 +700,7 @@ export function createAudio({ context = null, shared = null } = {}) {
     const { player: p } = world;
 
     // Makin dekat ke tepi arena, makin jelas airnya.
-    ambient.near(Math.min(1, Math.hypot(p.x, p.z) / world.tuning.arena.radius) ** 2);
+    ambient?.near(Math.min(1, Math.hypot(p.x, p.z) / world.tuning.arena.radius) ** 2);
 
     if (dt <= 0) return;
     if (p.state === 'run') {
@@ -663,12 +718,12 @@ export function createAudio({ context = null, shared = null } = {}) {
   }
 
   /** `data` opsional: isi event dari sim (attack, damage, move, windup). */
-  function play(name, data) {
+  function play(name: EventName, data?: SoundData) {
     if (!ctx || !sounds[name]) return;
     const boss = name === 'windup';
     if (boss || ['stagger', 'death', 'win'].includes(name)) cancelBoss();
     // Ancang-ancang diputar lebih cepat atau lambat, supaya puncaknya tetap pas.
-    const speed = boss && data?.windup ? BOSS_ATTACKS[data.attack].windup / data.windup : undefined;
+    const speed = boss && data?.attack && data.windup ? BOSS_ATTACKS[data.attack].windup / data.windup : undefined;
     const voiced = playBaked(recipeKey(name, data), speed);
     if (!voiced) sounds[name](data);
     else if (boss) bossVoice = voiced;

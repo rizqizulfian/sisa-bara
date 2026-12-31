@@ -1,17 +1,50 @@
 // Musik adaptif, disusun dan disintesis di tempat: ga ada file aset.
 // Punya AudioContext sendiri, terpisah dari efek suara di audio.js.
+import type { World } from './sim/types.ts';
+
 const STORAGE = 'sisa-bara.music.muted.v1';
 const VOLUME = 0.3;
 const LOOKAHEAD = 0.2;
 const TICK = 25;
 
-const NOTES = { C: 0, 'C#': 1, D: 2, E: 4, F: 5, G: 7, A: 9, Bb: 10 };
-const midi = (name) => NOTES[name.slice(0, -1)] + 12 * (Number(name.slice(-1)) + 1);
-const hz = (note) => 440 * 2 ** ((note - 69) / 12);
+export type GameMode = 'title' | 'play' | 'paused' | 'over';
+type Track = 'title' | 'fight' | 'won' | 'lost';
+
+interface Deck {
+  name: Track;
+  bus: GainNode;
+  rage: GainNode;
+  echo: GainNode;
+  step: number;
+  next: number;
+  enraged: boolean;
+}
+interface Note {
+  note: number;
+  length: number;
+  volume: number;
+  type?: OscillatorType;
+  attack?: number;
+  release?: number;
+  cutoff?: number;
+  detune?: number;
+  vibrato?: number;
+}
+interface Hit {
+  length: number;
+  volume: number;
+  type?: BiquadFilterType;
+  frequency: number;
+  q?: number;
+}
+
+const NOTES: Record<string, number> = { C: 0, 'C#': 1, D: 2, E: 4, F: 5, G: 7, A: 9, Bb: 10 };
+const midi = (name: string) => NOTES[name.slice(0, -1)] + 12 * (Number(name.slice(-1)) + 1);
+const hz = (note: number) => 440 * 2 ** ((note - 69) / 12);
 
 // "D5:6 -:2" = not D5 sepanjang 6 langkah, lalu diam 2 langkah.
-function melody(bars, stepsPerBar) {
-  const notes = new Map();
+function melody(bars: string[], stepsPerBar: number) {
+  const notes = new Map<number, { note: number; length: number }>();
   bars.forEach((bar, i) => {
     let at = i * stepsPerBar;
     for (const token of bar.split(' ')) {
@@ -23,7 +56,7 @@ function melody(bars, stepsPerBar) {
   return notes;
 }
 
-const CHORDS = {
+const CHORDS: Record<string, string[]> = {
   Dm: ['D3', 'A3', 'D4', 'F4'],
   Bb: ['Bb2', 'F3', 'Bb3', 'D4'],
   Gm: ['G2', 'D3', 'G3', 'Bb3'],
@@ -31,7 +64,7 @@ const CHORDS = {
   F: ['F2', 'C3', 'F3', 'A3'],
   C: ['C3', 'G3', 'C4', 'E4'],
 };
-const chords = (names) => names.split(' ').map((name) => CHORDS[name].map(midi));
+const chords = (names: string) => names.split(' ').map((name) => CHORDS[name].map(midi));
 
 const TITLE = {
   bpm: 62,
@@ -76,12 +109,13 @@ const FIGHT = {
 };
 
 export function createMusic() {
-  let ctx = null;
-  let master = null;
-  let duck = null;
-  let noiseBuffer = null;
-  let deck = null;
-  let wanted = 'title';
+  // Kosong sampai unlock(); yang bisa jalan sebelum itu mengecek `ctx` dulu.
+  let ctx!: AudioContext;
+  let master!: GainNode;
+  let duck!: GainNode;
+  let noiseBuffer!: AudioBuffer;
+  let deck: Deck | null = null;
+  let wanted: Track = 'title';
   let enraged = false;
   let paused = false;
   let telegraph = false;
@@ -94,7 +128,7 @@ export function createMusic() {
     // Storage diblokir: musik nyala.
   }
 
-  function glide(param, value, seconds) {
+  function glide(param: AudioParam, value: number, seconds: number) {
     const now = ctx.currentTime;
     const from = param.value;
     param.cancelScheduledValues(now);
@@ -111,18 +145,19 @@ export function createMusic() {
     glide(duck.gain, next, next === 1 ? 0.5 : 0.15);
   }
 
-  function voice(out, at, { note, length, volume, type = 'sine', attack = 0.01, release = 0.08, cutoff, detune = 0, vibrato = 0 }) {
+  function voice(out: AudioNode, at: number, { note, length, volume, type = 'sine', attack = 0.01, release = 0.08, cutoff, detune = 0, vibrato = 0 }: Note) {
     const gain = ctx.createGain();
     const hold = at + Math.max(attack, length);
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(volume, at + attack);
     gain.gain.setValueAtTime(volume, hold);
     gain.gain.linearRampToValueAtTime(0, hold + release);
-    let input = gain;
+    let input: AudioNode = gain;
     if (cutoff) {
-      input = ctx.createBiquadFilter();
-      input.frequency.value = cutoff;
-      input.connect(gain);
+      const filter = ctx.createBiquadFilter();
+      filter.frequency.value = cutoff;
+      filter.connect(gain);
+      input = filter;
     }
     gain.connect(out);
 
@@ -146,7 +181,7 @@ export function createMusic() {
     }
   }
 
-  function hit(out, at, { length, volume, type = 'bandpass', frequency, q = 1 }) {
+  function hit(out: AudioNode, at: number, { length, volume, type = 'bandpass', frequency, q = 1 }: Hit) {
     const source = ctx.createBufferSource();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
@@ -161,7 +196,7 @@ export function createMusic() {
     source.stop(at + length);
   }
 
-  function drum(out, at, from, to, length, volume) {
+  function drum(out: AudioNode, at: number, from: number, to: number, length: number, volume: number) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.frequency.setValueAtTime(from, at);
@@ -175,7 +210,7 @@ export function createMusic() {
     hit(out, at, { length: 0.07, volume: volume * 0.35, type: 'lowpass', frequency: 900 });
   }
 
-  function titleStep(d, step, at, seconds) {
+  function titleStep(d: Deck, step: number, at: number, seconds: number) {
     const inBar = step % TITLE.stepsPerBar;
     const chord = TITLE.chords[Math.floor(step / TITLE.stepsPerBar) % TITLE.chords.length];
     if (inBar === 0) {
@@ -191,7 +226,7 @@ export function createMusic() {
     }
   }
 
-  function fightStep(d, step, at, seconds) {
+  function fightStep(d: Deck, step: number, at: number, seconds: number) {
     const inBar = step % 16;
     const bar = Math.floor(step / 16);
     const chord = FIGHT.chords[bar];
@@ -227,7 +262,7 @@ export function createMusic() {
   }
 
   // Penutup: menunggu dulu sampai suara mati/menang di audio.js lewat.
-  function cue(d, result) {
+  function cue(d: Deck, result: 'won' | 'lost') {
     const at = ctx.currentTime + (result === 'won' ? 2.3 : 2.5);
     const pad = result === 'won' ? ['C3', 'G3', 'E4'] : ['D3', 'A3', 'F4'];
     // Menang ikut akor C mayor bunyi menang; kalah turun pelan ke D.
@@ -241,7 +276,7 @@ export function createMusic() {
     });
   }
 
-  function createDeck(name) {
+  function createDeck(name: Track): Deck {
     const bus = ctx.createGain();
     const rage = ctx.createGain();
     const echo = ctx.createGain();
@@ -262,7 +297,7 @@ export function createMusic() {
     return { name, bus, rage, echo, step: 0, next: ctx.currentTime + 0.05, enraged: false };
   }
 
-  function fadeOut(old, seconds) {
+  function fadeOut(old: Deck, seconds: number) {
     glide(old.bus.gain, 0, seconds);
     setTimeout(() => old.bus.disconnect(), (seconds + LOOKAHEAD + 0.5) * 1000);
   }
@@ -270,10 +305,10 @@ export function createMusic() {
   function tick() {
     if (ctx.state !== 'running') return;
     if (deck?.name !== wanted) {
-      const ending = wanted === 'won' || wanted === 'lost';
+      const ending = wanted === 'won' || wanted === 'lost' ? wanted : null;
       if (deck) fadeOut(deck, ending ? 0.5 : 1.4);
       deck = createDeck(wanted);
-      if (ending) cue(deck, wanted);
+      if (ending) cue(deck, ending);
     }
     const theme = deck.name === 'title' ? TITLE : deck.name === 'fight' ? FIGHT : null;
     if (!theme) return;
@@ -325,7 +360,7 @@ export function createMusic() {
   });
 
   // Dipanggil tiap frame dari loop utama.
-  function update(mode, world) {
+  function update(mode: GameMode, world: World) {
     wanted = mode === 'title' ? 'title' : world.result ?? 'fight';
     enraged = world.boss.enraged;
     paused = mode === 'paused';
