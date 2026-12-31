@@ -1,10 +1,13 @@
-// Badan, wajah, pedang, dan perisai si pengembara. Cuma bentuk dan warna; geraknya di hero.js.
+// Badan, wajah, pedang, dan perisai si pengembara. Cuma bentuk dan warna; geraknya di hero.ts.
 // Arah: +z = depan, -x = tangan kanan (pedang), +x = tangan kiri (perisai).
 import * as THREE from 'three';
-import { lerp } from './hero-math.js';
+import { lerp } from './hero-math.ts';
 import { translucent } from './light.ts';
 
-const paint = (color, roughness = 0.75, extra = {}) =>
+type Triple = [x: number, y: number, z: number];
+type Palette = ReturnType<typeof palette>;
+
+const paint = (color: number, roughness = 0.75, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, ...extra });
 
 // Noda jelaga dan gores: noise di ruang sendi, jadi tetap nempel saat badannya bergerak.
@@ -16,7 +19,7 @@ const GRIME = `
       mix(mix(grimeHash(i), grimeHash(i + vec3(1, 0, 0)), f.x), mix(grimeHash(i + vec3(0, 1, 0)), grimeHash(i + vec3(1, 1, 0)), f.x), f.y),
       mix(mix(grimeHash(i + vec3(0, 0, 1)), grimeHash(i + vec3(1, 0, 1)), f.x), mix(grimeHash(i + vec3(0, 1, 1)), grimeHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
   }`;
-function worn(material) {
+function worn(material: THREE.MeshStandardMaterial) {
   // Goresan cuma ada di logam; kain dan kulit cukup bernoda.
   const shine = material.metalness > 0.5 ? 0.6 : 0;
   material.onBeforeCompile = (shader) => {
@@ -57,7 +60,7 @@ export function palette() {
   };
 }
 
-function add(parent, geometry, mat, x = 0, y = 0, z = 0) {
+function add(parent: THREE.Object3D, geometry: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) {
   const mesh = new THREE.Mesh(geometry, mat);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
@@ -65,7 +68,7 @@ function add(parent, geometry, mat, x = 0, y = 0, z = 0) {
   return mesh;
 }
 
-export function group(parent, x = 0, y = 0, z = 0) {
+export function group(parent: THREE.Object3D, x = 0, y = 0, z = 0) {
   const node = new THREE.Group();
   node.position.set(x, y, z);
   node.rotation.order = 'YXZ';
@@ -73,16 +76,15 @@ export function group(parent, x = 0, y = 0, z = 0) {
   return node;
 }
 
-const ball = (r, w = 18, h = 14) => new THREE.SphereGeometry(r, w, h);
-const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
-const tube = (top, bottom, height, sides = 14, open = false) =>
+const ball = (r: number, w = 18, h = 14) => new THREE.SphereGeometry(r, w, h);
+const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
+const tube = (top: number, bottom: number, height: number, sides = 14, open = false) =>
   new THREE.CylinderGeometry(top, bottom, height, sides, 1, open);
-const ring = (r, thickness) => new THREE.TorusGeometry(r, thickness, 8, 24);
-const lathe = (points, sides = 20) =>
+const lathe = (points: number[][], sides = 20) =>
   new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), sides);
 
 /** Ruas tungkai: menggantung ke -y dari sendinya, ujungnya membulat. */
-function segment(parent, top, bottom, length, mat) {
+function segment(parent: THREE.Object3D, top: number, bottom: number, length: number, mat: THREE.Material) {
   const node = group(parent);
   add(node, tube(top, bottom, length), mat, 0, -length / 2, 0);
   add(node, ball(top, 12, 10), mat);
@@ -91,7 +93,7 @@ function segment(parent, top, bottom, length, mat) {
 }
 
 /** Lempeng melengkung di depan wajah atau dada, dengan rusuk menonjol di tengah. */
-function prow(top, bottom, height, sweep, ridge, sides = 10) {
+function prow(top: number, bottom: number, height: number, sweep: number, ridge: number, sides = 10) {
   const geo = new THREE.CylinderGeometry(top, bottom, height, sides, 2, true, -sweep / 2, sweep);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -103,7 +105,7 @@ function prow(top, bottom, height, sweep, ridge, sides = 10) {
 }
 
 /** Kain dengan ujung sobek tak rata. Menggantung ke -y. */
-function rag(width, flare, length, seed) {
+function rag(width: number, flare: number, length: number, seed: number) {
   const shape = new THREE.Shape();
   const teeth = 7;
   shape.moveTo(-width / 2, 0);
@@ -116,7 +118,7 @@ function rag(width, flare, length, seed) {
 }
 
 /** Retakan menyala: potongan tipis zig-zag. */
-function crack(parent, points, mat, width) {
+function crack(parent: THREE.Object3D, points: Triple[], mat: THREE.Material, width: number) {
   for (let i = 0; i + 1 < points.length; i++) {
     const from = new THREE.Vector3(...points[i]);
     const dir = new THREE.Vector3(...points[i + 1]).sub(from);
@@ -126,7 +128,7 @@ function crack(parent, points, mat, width) {
   }
 }
 
-export function buildHead(neck, m) {
+export function buildHead(neck: THREE.Object3D, m: Palette) {
   const head = group(neck, 0, 0.165, 0.012);
   const skull = add(head, lathe([[0.112, -0.12], [0.127, -0.03], [0.131, 0.05], [0.117, 0.12], [0.075, 0.172], [0.001, 0.2]], 12), m.steelDark);
   skull.scale.z = 1.14;
@@ -160,7 +162,7 @@ export function buildHead(neck, m) {
   return { head, eyes };
 }
 
-export function buildTorso(chest, m) {
+export function buildTorso(chest: THREE.Object3D, m: Palette) {
   add(chest, lathe([[0.001, -0.02], [0.165, 0], [0.155, 0.12], [0.2, 0.34], [0.215, 0.46], [0.15, 0.55], [0.07, 0.59]], 16), m.mail).scale.z = 0.72;
   const cuirass = lathe([[0.168, 0.1], [0.186, 0.2], [0.228, 0.33], [0.238, 0.42], [0.205, 0.5], [0.13, 0.55]], 14);
   const pos = cuirass.attributes.position;
@@ -200,10 +202,10 @@ export function buildTorso(chest, m) {
   return { neck };
 }
 
-export function buildHips(hips, m) {
+export function buildHips(hips: THREE.Object3D, m: Palette) {
   add(hips, tube(0.17, 0.176, 0.07, 16), m.leatherDark, 0, 0.01, 0).scale.z = 0.8;
   add(hips, box(0.07, 0.06, 0.02), m.bronze, 0, 0.01, 0.148);
-  const flap = (angle, geometry, mat) => {
+  const flap = (angle: number, geometry: THREE.BufferGeometry, mat: THREE.Material) => {
     const pivot = group(hips, Math.sin(angle) * 0.16, 0, Math.cos(angle) * 0.125);
     pivot.rotation.y = angle;
     const hinge = group(pivot);
@@ -231,7 +233,7 @@ export function buildHips(hips, m) {
   return flaps;
 }
 
-export function buildArm(chest, m, side) {
+export function buildArm(chest: THREE.Object3D, m: Palette, side: number) {
   const upper = segment(chest, 0.062, 0.05, 0.28, m.mail);
   const lower = segment(chest, 0.05, 0.036, 0.27, m.leatherDark);
   add(upper, tube(0.064, 0.058, 0.1, 9), m.steelDark, 0, -0.19, 0);
@@ -259,7 +261,7 @@ export function buildArm(chest, m, side) {
   return { upper, lower, hand };
 }
 
-export function buildLeg(body, m) {
+export function buildLeg(body: THREE.Object3D, m: Palette) {
   const thigh = segment(body, 0.084, 0.06, 0.4, m.mail);
   const shin = segment(body, 0.058, 0.042, 0.4, m.leatherDark);
   add(thigh, prow(0.091, 0.074, 0.2, 3.4, 0.012, 8), m.steelDark, 0, -0.24, 0);
@@ -280,7 +282,7 @@ export function buildLeg(body, m) {
   return { thigh, shin, foot };
 }
 
-export function buildSword(hand, m) {
+export function buildSword(hand: THREE.Object3D, m: Palette) {
   const sword = group(hand);
   add(sword, tube(0.019, 0.023, 0.22, 8), m.leatherDark, 0, 0, -0.02).rotation.x = Math.PI / 2;
   add(sword, tube(0.034, 0.034, 0.026, 8), m.bronze, 0, 0, -0.142);
@@ -306,7 +308,7 @@ export function buildSword(hand, m) {
   return { sword, blade };
 }
 
-function heater(scale) {
+function heater(scale: number) {
   const s = new THREE.Shape();
   s.moveTo(-0.25 * scale, 0.27 * scale);
   s.quadraticCurveTo(0, 0.33 * scale, 0.25 * scale, 0.27 * scale);
@@ -316,7 +318,7 @@ function heater(scale) {
 }
 
 /** Lengkungkan geometri datar mengikuti lengan. */
-function curve(geometry) {
+function curve(geometry: THREE.BufferGeometry) {
   const pos = geometry.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) - pos.getX(i) ** 2 * 1.1);
   geometry.computeVertexNormals();
@@ -324,19 +326,19 @@ function curve(geometry) {
 }
 
 /** Bentuk datar dengan titik-titik cukup rapat supaya bisa dilengkungkan. */
-function plateOf(scale, depth) {
+function plateOf(scale: number, depth: number) {
   const geo = new THREE.ExtrudeGeometry(heater(scale), { depth, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1, curveSegments: 7 });
   return curve(dice(geo, 2));
 }
 
 // Pecah segitiga besar di tengah, kalau tidak lengkungannya jadi patah.
-function dice(geometry, rounds) {
+function dice(geometry: THREE.BufferGeometry, rounds: number) {
   let points = Array.from((geometry.index ? geometry.toNonIndexed() : geometry).attributes.position.array);
   for (let r = 0; r < rounds; r++) {
-    const next = [];
+    const next: number[] = [];
     for (let i = 0; i < points.length; i += 9) {
       const [a, b, c] = [0, 3, 6].map((o) => points.slice(i + o, i + o + 3));
-      const mid = (p, q) => p.map((v, k) => (v + q[k]) / 2);
+      const mid = (p: number[], q: number[]) => p.map((v, k) => (v + q[k]) / 2);
       const ab = mid(a, b);
       const bc = mid(b, c);
       const ca = mid(c, a);
@@ -349,7 +351,7 @@ function dice(geometry, rounds) {
   return out;
 }
 
-export function buildShield(chest, m) {
+export function buildShield(chest: THREE.Object3D, m: Palette) {
   const shield = group(chest);
   shield.scale.setScalar(0.88);
   add(shield, plateOf(1, 0.022), m.steel);

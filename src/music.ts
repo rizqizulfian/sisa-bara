@@ -1,5 +1,5 @@
 // Musik adaptif, disusun dan disintesis di tempat: ga ada file aset.
-// Punya AudioContext sendiri, terpisah dari efek suara di audio.js.
+// Punya AudioContext sendiri, terpisah dari efek suara di audio.ts.
 import type { World } from './sim/types.ts';
 
 const STORAGE = 'sisa-bara.music.muted.v1';
@@ -261,7 +261,7 @@ export function createMusic() {
     if (inBar === 0 && bar % 4 === 0) hit(d.rage, at, { length: 1.4, volume: 0.13, type: 'highpass', frequency: 4500 });
   }
 
-  // Penutup: menunggu dulu sampai suara mati/menang di audio.js lewat.
+  // Penutup: menunggu dulu sampai suara mati/menang di audio.ts lewat.
   function cue(d: Deck, result: 'won' | 'lost') {
     const at = ctx.currentTime + (result === 'won' ? 2.3 : 2.5);
     const pad = result === 'won' ? ['C3', 'G3', 'E4'] : ['D3', 'A3', 'F4'];

@@ -1,19 +1,24 @@
 // Si Pengembara: ksatria berhelm, pembawa bara terakhir. Dianimasikan dengan IK sederhana.
-// Bentuknya di hero-model.js, jalan dan kena pukul di hero-motion.js, pedang di hero-attacks.js.
+// Bentuknya di hero-model.ts, jalan dan kena pukul di hero-motion.ts, pedang di hero-attacks.ts.
 import * as THREE from 'three';
-import { batchJoints, withoutShadow } from './batch.js';
-import { createCloth } from './cloth.js';
-import { createAttacks } from './hero-attacks.js';
-import { HIP, clamp, clamp01, lerp, outQuad, smooth, vec } from './hero-math.js';
-import { buildArm, buildHead, buildHips, buildLeg, buildShield, buildSword, buildTorso, group, palette } from './hero-model.js';
-import { createBlow, createGait, guardJolt, hurtPose, takeBlow } from './hero-motion.js';
+import { batchJoints, withoutShadow } from './batch.ts';
+import { createCloth } from './cloth.ts';
+import { createAttacks } from './hero-attacks.ts';
+import { HIP, chasePose, clamp, clamp01, clonePose, outQuad, smooth, vec } from './hero-math.ts';
+import type { HeroPose } from './hero-math.ts';
+import { buildArm, buildHead, buildHips, buildLeg, buildShield, buildSword, buildTorso, group, palette } from './hero-model.ts';
+import { createBlow, createGait, guardJolt, hurtPose, takeBlow } from './hero-motion.ts';
+import type { AttackName, Boss, Player, Tuning } from '../sim/types.ts';
 
 const SIZE = 1.12;
 const DOWN = vec(0, -1, 0);
 
 // IK dua ruas: cari siku/lutut dari posisi pangkal dan target ujung.
 const ik = { dir: vec(), bend: vec(), joint: vec(), end: vec() };
-function solve(upper, lower, origin, target, pole, a, b) {
+function solve(
+  upper: THREE.Object3D, lower: THREE.Object3D,
+  origin: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3, a: number, b: number,
+) {
   const { dir, bend, joint, end } = ik;
   dir.subVectors(target, origin);
   const d = clamp(dir.length(), Math.abs(a - b) + 0.01, a + b - 0.001);
@@ -31,7 +36,7 @@ function solve(upper, lower, origin, target, pole, a, b) {
 
 const basis = { x: vec(), y: vec(), z: vec(), m: new THREE.Matrix4() };
 /** Arahkan +z lokal ke `forward`, dengan +y sedekat mungkin ke `up`. */
-function orient(node, forward, up) {
+function orient(node: THREE.Object3D, forward: THREE.Vector3, up: THREE.Vector3) {
   const { x, y, z, m } = basis;
   z.copy(forward).normalize();
   x.crossVectors(up, z);
@@ -70,7 +75,7 @@ export function createHero() {
   const cloth = createCloth(root, chest, m);
 
   // Pose saat ini; dikejar ke pose tujuan supaya perpindahan antar gerak halus.
-  const now = {
+  const now: HeroPose = {
     hand: vec(-0.4, 0.04, 0.14), aim: vec(-0.15, -0.5, 0.85), flat: vec(0, 1, 0),
     off: vec(0.34, 0.14, 0.2), face: vec(0.5, 0, 0.87),
     footR: vec(-0.16, 0.07, -0.08), footL: vec(0.15, 0.07, 0.12),
@@ -81,8 +86,7 @@ export function createHero() {
     // Dipakai ayunan: miring samping, putaran pinggul, geser berat badan, putaran badan penuh.
     bend: 0, hips: 0, push: 0, spin: 0,
   };
-  const want = structuredClone(now);
-  for (const key in want) if (typeof now[key] === 'object') want[key] = now[key].clone();
+  const want = clonePose(now);
 
   let clock = 0;
   const gait = createGait(SIZE);
@@ -114,7 +118,7 @@ export function createHero() {
     want.bend = want.hips = want.push = want.spin = 0;
   }
 
-  function tuck(k) {
+  function tuck(k: number) {
     want.hand.set(-0.3, 0.2, 0.22);
     want.aim.set(-0.8, -0.1, -0.6);
     want.off.set(0.18, 0.22, 0.3);
@@ -128,7 +132,7 @@ export function createHero() {
     want.angry = 0.5;
   }
 
-  function pose(p, tuning, dt, boss) {
+  function pose(p: Player, tuning: Tuning, dt: number, boss: Boss) {
     clock += dt;
     const moved = Math.hypot(p.x - last.x, p.z - last.z);
     const teleported = moved > 2;
@@ -228,10 +232,7 @@ export function createHero() {
     want.pitchL = Math.max(0, want.footL.y - 0.07) * 1.2;
     // `jolt`: pose kena langsung kelihatan di jeda hit-stop, tak menunggu waktunya jalan lagi.
     const blend = teleported ? 1 : Math.max(jolt, 1 - Math.exp(-dt * rate));
-    for (const key in now) {
-      if (typeof now[key] === 'number') now[key] = lerp(now[key], want[key], blend);
-      else now[key].lerp(want[key], blend);
-    }
+    chasePose(now, want, blend);
     if (stepping) gait.feet(now, want, p, dt);
     else gait.release();
     recoil *= Math.exp(-dt * 5.5);
@@ -242,7 +243,7 @@ export function createHero() {
     jolt = 0;
   }
 
-  function apply(p) {
+  function apply(p: Player) {
     const calm = p.state === 'idle' ? 1 : p.state === 'guard' ? 0.4 : 0;
     const breath = Math.sin(clock * 2.3) * calm;
     const { drop, twist, lean, roll, tip, shiftX, shiftZ } = now;
@@ -306,20 +307,20 @@ export function createHero() {
   }
 
   /** Kena telak. (dirX, dirZ) = dari penyerang ke pemain, di ruang dunia. */
-  function hit(dirX, dirZ, facing, attack) {
+  function hit(dirX: number, dirZ: number, facing: number, attack: AttackName | null) {
     takeBlow(blow, dirX, dirZ, facing, attack, false);
     jolt = 0.5;
   }
 
   /** Tertahan perisai; `broken` kalau perisainya jebol. */
-  function guardHit(dirX, dirZ, facing, attack, broken) {
+  function guardHit(dirX: number, dirZ: number, facing: number, attack: AttackName | null, broken: boolean) {
     takeBlow(blow, dirX, dirZ, facing, attack, broken);
     recoil = 1;
     jolt = 0.4;
   }
 
   /** Pangkal dan ujung bilah di ruang dunia, buat jejak tebasan. */
-  function edge(base, tip) {
+  function edge(base: THREE.Vector3, tip: THREE.Vector3) {
     blade.localToWorld(base.set(0, 0, 0.3));
     blade.localToWorld(tip.set(0, 0, 1.05));
   }

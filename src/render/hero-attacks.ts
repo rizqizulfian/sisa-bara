@@ -1,7 +1,9 @@
 // Ayunan pedang. Tiap tebasan adalah busur di satu bidang, dihitung di ruang badan
-// (x = kiri, y = atas, z = depan), lalu diubah ke ruang dada yang dikejar hero.js.
+// (x = kiri, y = atas, z = depan), lalu diubah ke ruang dada yang dikejar hero.ts.
 import * as THREE from 'three';
-import { clamp, clamp01, lerp, outQuad, smooth, vec } from './hero-math.js';
+import { clamp, clamp01, lerp, outQuad, smooth, vec } from './hero-math.ts';
+import type { HeroPose } from './hero-math.ts';
+import type { CutName, Player, Tuning } from '../sim/types.ts';
 
 const RAD = Math.PI / 180;
 const SHOULDER = vec(-0.245, 0.44, 0);
@@ -9,24 +11,50 @@ const TIP = 1.05;
 // Bilah melewati depan badan tepat saat jendela kena dibuka.
 const LEAD = 0.08;
 const SWING = 0.18;
-const SCALARS = ['twist', 'lean', 'bend', 'drop', 'hips', 'push'];
+const SCALARS = ['twist', 'lean', 'bend', 'drop', 'hips', 'push'] as const;
+
+type Pair = [number, number];
+type Triple = [number, number, number];
+type Lean = Record<(typeof SCALARS)[number], number>;
+type Stance = Lean & { off: Triple; face: Triple };
+interface Spot {
+  hand: THREE.Vector3;
+  aim: THREE.Vector3;
+  flat: THREE.Vector3;
+}
+/** Sudut `arm`/`blade` (derajat) dan jangkauan, dari ancang-ancang ke ujung ayunan. */
+interface Swing {
+  arm: Pair;
+  blade: Pair;
+  reach: Pair;
+  wind: Stance;
+  hit: Stance;
+}
+interface Cut extends Swing {
+  line: Pair;
+  spin?: number;
+  // Tusukan: tangan bergerak lurus, bukan di busur.
+  from?: Triple;
+  to?: Triple;
+}
+type CutChanges = Partial<Omit<Cut, 'line' | 'wind' | 'hit'>> & { line: Pair; wind?: Partial<Stance>; hit?: Partial<Stance> };
 
 // Tebasan ke kiri melepas putaran badan ke kiri; perisai ditarik ke belakang sebagai imbangan.
-const FOREHAND = {
+const FOREHAND: Swing = {
   arm: [-105, 58], blade: [-128, 98], reach: [0.42, 0.44],
   wind: { twist: -0.62, lean: -0.06, bend: 0, drop: 0.08, hips: -0.12, push: -0.06, off: [0.3, 0.26, 0.3], face: [0.45, 0, 0.9] },
   hit: { twist: 0.62, lean: 0.24, bend: 0, drop: 0.13, hips: 0.22, push: 0.1, off: [0.44, 0.1, -0.14], face: [0.95, 0.1, -0.1] },
 };
 // Tebasan balik ke kanan: bahu kanan maju dulu, lalu dada membuka.
-const BACKHAND = {
+const BACKHAND: Swing = {
   arm: [-62, 88], blade: [-112, 104], reach: [0.44, 0.47],
   wind: { twist: 0.66, lean: 0.08, bend: 0, drop: 0.12, hips: 0.2, push: -0.04, off: [0.42, 0.02, -0.16], face: [0.95, 0, -0.2] },
   hit: { twist: -0.5, lean: 0.16, bend: 0, drop: 0.1, hips: -0.2, push: 0.1, off: [0.46, 0.2, 0.02], face: [0.9, 0.05, 0.35] },
 };
-const make = (base, { wind, hit, ...rest }) => ({ ...base, ...rest, wind: { ...base.wind, ...wind }, hit: { ...base.hit, ...hit } });
+const make = (base: Swing, { wind, hit, ...rest }: CutChanges): Cut => ({ ...base, ...rest, wind: { ...base.wind, ...wind }, hit: { ...base.hit, ...hit } });
 
 // `line` = arah gerak ujung pedang saat lewat depan badan.
-const CUTS = {
+const CUTS: Record<CutName, Cut> = {
   left: make(FOREHAND, { line: [1, -0.04] }),
   right: make(BACKHAND, { line: [-1, -0.02] }),
   downLeft: make(FOREHAND, { line: [0.78, -0.62], wind: { bend: -0.12, lean: -0.1 }, hit: { bend: 0.1, lean: 0.34, drop: 0.17 } }),
@@ -59,8 +87,8 @@ const READY = { hand: vec(-0.14, -0.41, 0.13), aim: vec(-0.2, -0.62, 0.76).norma
 
 const side = vec();
 /** Titik di busur ayunan; `arm` dan `blade` 0..1 supaya lengan bisa mendahului bilah. */
-function onPath(out, cut, arm, blade) {
-  if (cut.from) {
+function onPath(out: Spot, cut: Cut, arm: number, blade: number) {
+  if (cut.from && cut.to) {
     out.hand.set(lerp(cut.from[0], cut.to[0], arm), lerp(cut.from[1], cut.to[1], arm), lerp(cut.from[2], cut.to[2], arm));
     out.aim.set(0.02, 0.02, 1).normalize();
     out.flat.set(1, 0, 0);
@@ -80,7 +108,7 @@ function onPath(out, cut, arm, blade) {
 }
 
 /** Pindah antar arah lewat depan badan, ga pernah memotong lewat punggung atau kepala. */
-function around(out, a, b, k, lift) {
+function around(out: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, k: number, lift: number) {
   const ra = a.length();
   const rb = b.length();
   const yawA = Math.atan2(a.x, a.z);
@@ -92,13 +120,13 @@ function around(out, a, b, k, lift) {
   out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(r);
 }
 
-const spot = () => ({ hand: vec(), aim: vec(), flat: vec() });
+const spot = (): Spot => ({ hand: vec(), aim: vec(), flat: vec() });
 const before = spot();
 const after = spot();
 const UP = vec(0, 1, 0);
 
 /** Arah gerak ujung pedang saat kena, di ruang dunia, dihitung dari busurnya sendiri. */
-export function cutDirection(out, name, facing) {
+export function cutDirection(out: THREE.Vector3, name: CutName, facing: number) {
   const cut = CUTS[name];
   onPath(before, cut, 0.45, 0.45);
   onPath(after, cut, 0.55, 0.55);
@@ -107,7 +135,10 @@ export function cutDirection(out, name, facing) {
 }
 
 export function createAttacks() {
-  const start = { ...spot(), off: vec(), face: vec(), footR: vec(), footL: vec(), spin: 0 };
+  const start = {
+    ...spot(), off: vec(), face: vec(), footR: vec(), footL: vec(), spin: 0,
+    twist: 0, lean: 0, bend: 0, drop: 0, hips: 0, push: 0,
+  };
   const goal = spot();
   const turn = new THREE.Quaternion();
   const euler = new THREE.Euler();
@@ -117,7 +148,7 @@ export function createAttacks() {
   let live = false;
 
   // Ayunan baru berangkat dari pose terakhir, jadi kombo mengalir.
-  function begin(now, p, yaw) {
+  function begin(now: HeroPose, p: Player, yaw: number) {
     turn.setFromEuler(euler.set(now.lean, now.twist, now.bend));
     start.hand.subVectors(now.hand, SHOULDER).applyQuaternion(turn);
     start.aim.copy(now.aim).normalize().applyQuaternion(turn);
@@ -132,11 +163,11 @@ export function createAttacks() {
     stepR = now.footR.z <= now.footL.z;
   }
 
-  function blend(want, a, b, k) {
+  function blend(want: Lean, a: Lean, b: Lean, k: number) {
     for (const key of SCALARS) want[key] = lerp(a[key], b[key], k);
   }
 
-  function pose(want, now, p, tuning, yaw) {
+  function pose(want: HeroPose, now: HeroPose, p: Player, tuning: Tuning, yaw: number) {
     if (p.time < last) begin(now, p, yaw);
     last = p.time;
     const cut = CUTS[p.cut];

@@ -65,7 +65,7 @@ panel `T` selagi main. Di panel itu juga ada mode ringan kalau gamenya terasa be
 
 ## Struktur
 
-- `src/sim/` aturan main dalam TypeScript, tanpa grafis, dites di GitHub Actions
+- `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
 - `src/render/` arena, karakter, efek. `post.ts` = jalur gambar (pantulan air, cahaya di kabut, motion blur, color grade), `light.ts` = bayangan lembut dan cahaya tembus kain, `particles.ts` = semua butiran
   (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.ts`)
 - `src/music.ts` musik adaptif: tema judul, lagu boss, lapisan amarah
@@ -76,4 +76,4 @@ panel `T` selagi main. Di panel itu juga ada mode ringan kalau gamenya terasa be
 Tiap push, GitHub Actions menjalankan cek tipe, `npm test`, dan build. Push ke
 `main` yang lolos langsung tayang di situs online.
 
-Tampilan (`src/render/`), suara, dan loop masih JavaScript, dipindah bertahap.
+Semua kode di `src/` TypeScript mode strict.

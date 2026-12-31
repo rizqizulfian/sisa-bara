@@ -704,7 +704,7 @@ export function createAudio({ context = null, shared = null }: AudioOptions = {}
 
     if (dt <= 0) return;
     if (p.state === 'run') {
-      // Sama dengan gait di render/hero.js: kaki menapak tiap setengah putaran.
+      // Sama dengan gait di render/hero.ts: kaki menapak tiap setengah putaran.
       const before = Math.floor((stride - Math.PI / 2) / Math.PI);
       stride += dt * p.speed * 2;
       if (Math.floor((stride - Math.PI / 2) / Math.PI) > before) footstep(p.speed > 5 ? 'sprint' : 'run');

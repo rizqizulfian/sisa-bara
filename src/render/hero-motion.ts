@@ -1,22 +1,24 @@
 // Pose tubuh saat berpindah tempat dan saat kena pukul.
-// Tiap fungsi mengisi `want`, pose tujuan yang dikejar hero.js. Khusus kaki,
+// Tiap fungsi mengisi `want`, pose tujuan yang dikejar hero.ts. Khusus kaki,
 // `feet` menulis langsung ke `now`: telapak yang menapak dipaku di ruang dunia, jadi tak pernah meluncur.
-import { HIP, clamp, clamp01, lerp, smooth } from './hero-math.js';
+import { HIP, clamp, clamp01, lerp, smooth } from './hero-math.ts';
+import type { HeroPose } from './hero-math.ts';
+import type { AttackName, Player, Tuning } from '../sim/types.ts';
 
 const TAU = Math.PI * 2;
 const SOLE = 0.07; // tinggi pergelangan saat telapak rata
 const BALL = 0.09; // tumpuan jinjit, di depan pergelangan
 const HEEL = -0.07;
 const REACH = 0.796; // kaki nyaris lurus
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const ease = (dt, rate) => 1 - Math.exp(-dt * rate);
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const ease = (dt: number, rate: number) => 1 - Math.exp(-dt * rate);
 
 // Telapak yang miring tetap bertumpu di tumit atau bola kaki; ini geseran pergelangannya.
-const pivot = (pitch) => (pitch > 0 ? BALL : HEEL);
-const ankleY = (pitch) => SOLE * Math.cos(pitch) + pivot(pitch) * Math.sin(pitch);
-const ankleZ = (pitch) => pivot(pitch) * (1 - Math.cos(pitch)) + SOLE * Math.sin(pitch);
+const pivot = (pitch: number) => (pitch > 0 ? BALL : HEEL);
+const ankleY = (pitch: number) => SOLE * Math.cos(pitch) + pivot(pitch) * Math.sin(pitch);
+const ankleZ = (pitch: number) => pivot(pitch) * (1 - Math.cos(pitch)) + SOLE * Math.sin(pitch);
 
-const createFoot = (side) => ({
+const createFoot = (side: number) => ({
   side,
   planted: true,
   pinX: 0, pinZ: 0, pinYaw: 0, // ruang dunia
@@ -25,8 +27,10 @@ const createFoot = (side) => ({
   s: 0, since: 0,
 });
 
+type Foot = ReturnType<typeof createFoot>;
+
 /** `scale` = ukuran `root`, buat mengubah meter dunia ke ruang badan. */
-export function createGait(scale) {
+export function createGait(scale: number) {
   const right = createFoot(-1);
   const left = createFoot(1);
   const pair = [right, left];
@@ -45,7 +49,7 @@ export function createGait(scale) {
   // Ukuran langkah, dihitung ulang tiap frame dari kecepatan.
   let run = 0, dash = 0, stroke = 0.7, stride = 1.2, duty = 0.6, lead = 0.35, lane = 0.1, lift = 0.07;
 
-  function track(p, dx, dz, dt, teleported) {
+  function track(p: Player, dx: number, dz: number, dt: number, teleported: boolean) {
     if (teleported) {
       active = false;
       quickX = quickZ = slowX = slowZ = pace = moved = 0;
@@ -93,27 +97,27 @@ export function createGait(scale) {
   }
 
   /** Pedang: ujungnya di depan saat jalan, terseret di belakang saat lari. Pindahnya lewat samping, bukan menembus lantai. */
-  function trail(want, k) {
+  function trail(want: HeroPose, k: number) {
     want.aim.set(lerp(want.aim.x, -0.34, k) - 2.6 * k * (1 - k), lerp(want.aim.y, -0.4, k), lerp(want.aim.z, -0.86, k));
     want.flat.set(lerp(want.flat.x, -1, k), lerp(want.flat.y, 0.2, k), lerp(want.flat.z, 0, k));
   }
 
   /** Condong melawan percepatan: badan tertinggal saat mulai, terbawa saat berhenti dan berbelok. */
-  function brace(want) {
+  function brace(want: HeroPose) {
     want.lean += lagZ * 0.055;
     want.roll -= lagX * 0.05;
     want.shiftZ -= lagZ * 0.012;
     want.drop += Math.min(0.07, Math.hypot(lagX, lagZ) * 0.018);
   }
 
-  function settle(want) {
+  function settle(want: HeroPose) {
     settled = 0;
     trail(want, run);
     brace(want);
   }
 
   /** Ayunan pinggul, dada, dan naik turun badan; `k` = seberapa bebas dadanya. */
-  function sway(want, k) {
+  function sway(want: HeroPose, k: number) {
     const step = Math.cos(TAU * phase); // 1 = kaki kanan di depan
     const support = Math.cos(TAU * (phase - duty / 2)); // 1 = bertumpu di kaki kanan
     const beat = Math.cos(2 * TAU * (phase - duty / 2));
@@ -129,7 +133,7 @@ export function createGait(scale) {
   }
 
   /** Badan atas saat berpindah tempat. Mengembalikan laju kejar pose. */
-  function stroll(want, dt) {
+  function stroll(want: HeroPose, dt: number) {
     settled = Math.min(1, settled + dt / 0.2);
     const step = Math.cos(TAU * (phase - 0.05)) * (backward ? -1 : 1) * clamp01(pace / 1.6);
     const follow = Math.cos(TAU * (phase - 0.13)) * clamp01(pace / 1.6);
@@ -163,12 +167,12 @@ export function createGait(scale) {
   }
 
   /** Jalan pelan di balik perisai: badan atas nyaris diam, pinggul dan kaki yang bekerja. */
-  function prowl(want) {
+  function prowl(want: HeroPose) {
     if (speed > 0.35) sway(want, 0.35);
     brace(want);
   }
 
-  function raise(foot) {
+  function raise(foot: Foot) {
     foot.planted = false;
     foot.fromX = foot.x;
     foot.fromY = foot.y;
@@ -179,9 +183,9 @@ export function createGait(scale) {
     foot.since = cycle(foot);
   }
 
-  const cycle = (foot) => (foot === right ? phase : (phase + 0.5) % 1);
+  const cycle = (foot: Foot) => (foot === right ? phase : (phase + 0.5) % 1);
 
-  function plant(foot, p) {
+  function plant(foot: Foot, p: Player) {
     const back = ankleZ(foot.pitch);
     const x = (foot.x - Math.sin(foot.yaw) * back) * scale;
     const z = (foot.z - Math.cos(foot.yaw) * back) * scale;
@@ -194,7 +198,7 @@ export function createGait(scale) {
   }
 
   /** Kaki yang menapak: diam di dunia, tumit turun lalu terangkat bertumpu di bola kaki. */
-  function stand(foot, p, pitch, dt) {
+  function stand(foot: Foot, p: Player, pitch: number, dt: number) {
     const dx = foot.pinX - p.x;
     const dz = foot.pinZ - p.z;
     const sin = Math.sin(p.facing);
@@ -208,7 +212,7 @@ export function createGait(scale) {
   }
 
   /** Kaki yang melayang dari titik angkat ke titik mendarat; `carry` = sisa laju tanah di kedua ujung. */
-  function fly(foot, x, z, yaw, pitch, height, carry, tuck) {
+  function fly(foot: Foot, x: number, z: number, yaw: number, pitch: number, height: number, carry: number, tuck: number) {
     const s = foot.s;
     const e = s * s * (3 - 2 * s);
     const bend = (s * (1 - s) ** 2 * 0.85 - s * s * (1 - s) * 0.85) * carry;
@@ -221,7 +225,7 @@ export function createGait(scale) {
     foot.pitch = lerp(foot.fromPitch, pitch, e) + tuck * Math.sin(Math.PI * s);
   }
 
-  const tooFar = (foot, drop) =>
+  const tooFar = (foot: Foot, drop: number) =>
     Math.hypot(foot.x - foot.side * 0.105, foot.z, HIP - drop - foot.y) > REACH;
 
   function startWalking() {
@@ -233,7 +237,7 @@ export function createGait(scale) {
     for (const foot of pair) if (!foot.planted) raise(foot);
   }
 
-  function stepAlong(foot, p, now, dt) {
+  function stepAlong(foot: Foot, p: Player, now: HeroPose, dt: number) {
     const at = cycle(foot);
     // Mendarat di tumit saat maju, di ujung kaki saat mundur.
     const ahead = Math.sin(foot.yaw) * dirX + Math.cos(foot.yaw) * dirZ;
@@ -257,7 +261,7 @@ export function createGait(scale) {
     if (foot.s >= 1) plant(foot, p);
   }
 
-  function stepInto(foot, other, p, now, want, hurry, dt) {
+  function stepInto(foot: Foot, other: Foot, p: Player, now: HeroPose, want: HeroPose, hurry: boolean, dt: number) {
     const goal = foot === right ? want.footR : want.footL;
     const yaw = foot === right ? want.yawR : want.yawL;
     if (foot.planted) {
@@ -275,7 +279,7 @@ export function createGait(scale) {
   }
 
   /** Dipanggil setelah pose dikejar, menimpa kaki di `now`. */
-  function feet(now, want, p, dt) {
+  function feet(now: HeroPose, want: HeroPose, p: Player, dt: number) {
     if (!active) {
       active = true;
       walking = false;
@@ -325,7 +329,7 @@ export function createGait(scale) {
 }
 
 // Seberapa keras tiap serangan, ke mana senjatanya melintas (1 = ke kiri boss), dan seberapa menindih.
-const BLOWS = {
+const BLOWS: Record<AttackName, { power: number; side: number; crush: number }> = {
   sweep: { power: 1, side: -1, crush: 0 },
   combo1: { power: 0.85, side: -1, crush: 0 },
   combo2: { power: 1, side: 1, crush: 0 },
@@ -335,10 +339,11 @@ const BLOWS = {
 };
 
 export const createBlow = () => ({ x: 0, z: -1, power: 1, crush: 0, broken: false });
+type Blow = ReturnType<typeof createBlow>;
 
 /** Isi `blow` di ruang badan. (pushX, pushZ) = dari penyerang ke pemain, di dunia. */
-export function takeBlow(blow, pushX, pushZ, facing, attack, broken) {
-  const { power, side, crush } = BLOWS[attack] ?? BLOWS.slam;
+export function takeBlow(blow: Blow, pushX: number, pushZ: number, facing: number, attack: AttackName | null, broken: boolean) {
+  const { power, side, crush } = BLOWS[attack ?? 'slam'];
   // Sapuan melempar searah lintasan senjata, bukan cuma menjauh dari boss.
   const x = side ? pushX * 0.5 + pushZ * side : pushX;
   const z = side ? pushZ * 0.5 - pushX * side : pushZ;
@@ -353,7 +358,7 @@ export function takeBlow(blow, pushX, pushZ, facing, attack, broken) {
 }
 
 /** Terhuyung searah pukulan: badan terlempar, kepala menyusul, kaki mengejar, lalu tegak lagi. */
-export function hurtPose(want, p, tuning, blow) {
+export function hurtPose(want: HeroPose, p: Player, tuning: Tuning, blow: Blow) {
   const t = clamp01(p.time / tuning.hurt.duration);
   const { x, z, crush } = blow;
   const k = blow.power * (1 - smooth((t - 0.22) / 0.78));
@@ -394,7 +399,7 @@ export function hurtPose(want, p, tuning, blow) {
 }
 
 /** Pukulan yang tertahan perisai: `recoil` 1 -> 0. */
-export function guardJolt(want, blow, recoil) {
+export function guardJolt(want: HeroPose, blow: Blow, recoil: number) {
   const k = recoil * blow.power * 1.35;
   const { x, z, crush } = blow;
   want.off.x += 0.13 * x * k;
