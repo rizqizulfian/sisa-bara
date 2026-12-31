@@ -4,7 +4,7 @@ import { createWorld, step, invulnerable, attackShape } from './sim/world.js';
 import { createStage } from './render/scene.js';
 import { createWarden } from './render/warden.js';
 import { createHero } from './render/hero.js';
-import { createEffects, createTelegraph } from './render/fx.js';
+import { createEffects, createTelegraph, createSwordTrail } from './render/fx.js';
 import { createAudio } from './audio.js';
 import { createMusic } from './music.js';
 import { createInput } from './input.js';
@@ -44,6 +44,12 @@ const warden = createWarden();
 scene.add(hero.root, warden.root);
 const fx = createEffects(scene);
 const telegraph = createTelegraph(scene);
+const swordTrail = createSwordTrail(scene);
+const bladeBase = new THREE.Vector3();
+const bladeTip = new THREE.Vector3();
+// Sentakan kamera searah pukulan, dan miring sedikit searah dodge.
+const nudge = new THREE.Vector3();
+let tilt = 0;
 const audio = createAudio();
 const music = createMusic();
 const input = createInput(canvas);
@@ -108,43 +114,107 @@ function flash(color, strength, duration) {
   el.animate([{ opacity: strength }, { opacity: 0 }], { duration, easing: 'ease-out' });
 }
 
+// Arah gerak pedang saat kena: x = kiri si Pengembara, y = atas, z = depan.
+const CUTS = {
+  attack: [1, -0.25, 0.25],
+  attack2: [-1, -0.1, 0.25],
+  attack3: [0, 0, 1],
+  heavy: [0.15, -1, 0.35],
+  rollAttack: [0.4, 1, 0.2],
+};
+
+function cutDirection(move, facing) {
+  const [side, up, ahead] = CUTS[move] ?? CUTS.attack;
+  const sin = Math.sin(facing);
+  const cos = Math.cos(facing);
+  return new THREE.Vector3(cos * side + sin * ahead, up, -sin * side + cos * ahead).normalize();
+}
+
+/** Penunjuk di layar: dari sisi mana serangannya datang. */
+function showSource(x, z, color) {
+  const { player: p } = world;
+  const bearing = Math.atan2(x - p.x, z - p.z) - camYaw;
+  const el = $('from');
+  el.style.setProperty('--from', color);
+  el.style.rotate = `${-bearing}rad`;
+  el.getAnimations().forEach((a) => a.cancel());
+  el.animate([{ opacity: 1, scale: 1.08 }, { opacity: 0.9, scale: 1, offset: 0.35 }, { opacity: 0, scale: 1 }], { duration: 800, easing: 'ease-out' });
+}
+
+/** Dorongan dari sumber serangan ke pemain. */
+function struckFrom() {
+  const { player: p, boss: b } = world;
+  const shape = attackShape(world);
+  // Hantaman lingkaran mendorong dari pusatnya, sapuan dari badan boss.
+  const origin = shape?.shape === 'circle' && Math.hypot(p.x - shape.x, p.z - shape.z) > 0.4 ? shape : b;
+  const length = Math.hypot(p.x - origin.x, p.z - origin.z) || 1;
+  return { origin, x: (p.x - origin.x) / length, z: (p.z - origin.z) / length };
+}
+
 function react(event) {
   const { player: p, boss: b } = world;
   // Windup slam diacak dan lebih cepat saat enrage, jadi durasinya ikut dikirim.
   audio.play(event.type, event.type === 'windup' ? { ...event, windup: b.windup / (b.enraged ? 1.15 : 1) } : event);
   if (event.type === 'roll' || event.type === 'backstep') {
-    fx.dust(p.x, p.z, event.type === 'roll' ? 14 : 7);
+    const rolling = event.type === 'roll';
+    fx.kick(p.x, p.z, p.dirX, p.dirZ, rolling ? 11 : 7);
+    fx.streaks(p.x, p.z, p.dirX, p.dirZ, 0x6f8fb4, rolling ? 11 : 6);
+    // Positif kalau dodge-nya ke kanan layar.
+    const rightward = p.dirZ * Math.sin(camYaw) - p.dirX * Math.cos(camYaw);
+    tilt = rightward * (rolling ? 0.045 : 0.02);
     fovKick = event.type === 'roll' ? 6 : 3;
   } else if (event.type === 'perfect') {
     call('SEMPURNA', '#bfe6ff');
     flash('#9fd8ff', 0.85, 500);
     fx.ring(p.x, p.z, 3, 0xbfe6ff, 0.55);
     fx.ghost(hero.root, 0x9fd8ff, 0.8);
+    fx.streaks(p.x, p.z, p.dirX, p.dirZ, 0xbfe6ff, 18);
     fovKick = -5;
   } else if (event.type === 'evade') {
     fx.sparks(p.x, 1, p.z, 0x9fd8ff, 6);
   } else if (event.type === 'hit') {
     const big = event.move === 'heavy' || event.move === 'attack3';
-    fx.sparks(event.x, 1.6, event.z, 0xffc266, big ? 32 : 18);
-    shake = Math.max(shake, big ? 0.24 : 0.12);
+    const dir = cutDirection(event.move, p.facing);
+    // Titik kena ada di permukaan boss yang menghadap pemain.
+    const x = event.x - Math.sin(p.facing) * 0.75;
+    const z = event.z - Math.cos(p.facing) * 0.75;
+    const y = event.move === 'heavy' ? 1.9 : 1.55;
+    fx.cut(x, y, z, dir, 0xfff0c8, big ? 1.9 : 1.2);
+    fx.spray(x, y, z, dir, 0xffb04a, big ? 30 : 16, big ? 1.25 : 0.9);
+    warden.hit(dir, big ? 1.5 : 0.85);
+    nudge.copy(dir).multiplyScalar(big ? 0.32 : 0.16);
+    shake = Math.max(shake, big ? 0.14 : 0.06);
   } else if (event.type === 'parry') {
     const x = p.x + Math.sin(p.facing) * 0.6;
     const z = p.z + Math.cos(p.facing) * 0.6;
     hero.parry();
     call('TANGKIS', '#ffe2a3');
     flash('#ffd98a', 0.6, 350);
-    fx.sparks(x, 1.2, z, 0xfff0c0, 34);
+    const away = new THREE.Vector3(Math.sin(p.facing), 0.25, Math.cos(p.facing));
+    fx.spray(x, 1.2, z, away, 0xfff0c0, 34, 1.3);
+    warden.hit(away, 1.7);
+    nudge.copy(away).multiplyScalar(0.3);
+    showSource(b.x, b.z, '#ffd98a');
     fx.ring(x, z, 1.6, 0xffd98a, 0.35);
     shake = Math.max(shake, 0.2);
   } else if (event.type === 'block' || event.type === 'guardbreak') {
     hero.guardHit();
-    fx.sparks(p.x + Math.sin(p.facing) * 0.6, 1.2, p.z + Math.cos(p.facing) * 0.6, 0xffd98a, 22);
-    shake = Math.max(shake, 0.18);
+    const push = struckFrom();
+    // Percikan mental balik ke arah penyerang.
+    fx.spray(p.x - push.x * 0.55, 1.2, p.z - push.z * 0.55, { x: -push.x, y: 0.3, z: -push.z }, 0xffd98a, 22);
+    showSource(push.origin.x, push.origin.z, '#ffd98a');
+    nudge.set(push.x * 0.25, 0, push.z * 0.25);
+    shake = Math.max(shake, 0.1);
     if (event.type === 'guardbreak') call('PERISAI JEBOL', '#e0776b');
   } else if (event.type === 'hurt') {
     flash('#c0201a', 0.9, 450);
-    fx.sparks(p.x, 1.1, p.z, 0xe0473a, 14);
-    shake = 0.34;
+    const push = struckFrom();
+    hero.hit(push.x, push.z, p.facing);
+    fx.cut(p.x, 1.15, p.z, { x: -push.z, y: -0.35, z: push.x }, 0xff5a48, 1.3);
+    fx.spray(p.x, 1.1, p.z, { x: push.x, y: 0.2, z: push.z }, 0xff5a48, 20);
+    showSource(push.origin.x, push.origin.z, '#ff3b30');
+    nudge.set(push.x * 0.45, -0.1, push.z * 0.45);
+    shake = 0.2;
   } else if (event.type === 'strike') {
     const shape = attackShape(world);
     if (b.attack === 'slam' || b.attack === 'leap') {
@@ -205,7 +275,11 @@ function updateCamera(turn, dt) {
     camera.position.y += (Math.random() - 0.5) * shake;
   }
   shake *= Math.exp(-dt * 11);
+  if (!calm.matches) camera.position.add(nudge);
+  nudge.multiplyScalar(Math.exp(-dt * 12));
   camera.lookAt(camLook);
+  if (!calm.matches) camera.rotateZ(-tilt);
+  tilt *= Math.exp(-dt * 6);
   fovKick *= Math.exp(-dt * 7);
   camera.fov = 55 + (calm.matches ? 0 : fovKick);
   camera.updateProjectionMatrix();
@@ -332,6 +406,10 @@ function frame(now) {
   hero.pose(p, tuning, animDt, b);
   warden.pose(b, animDt, p);
   audio.update(world, animDt);
+  hero.edge(bladeBase, bladeTip);
+  const swing = p.state === 'attack' ? tuning[p.move] : null;
+  const cutting = Boolean(swing) && p.time >= swing.activeStart - 0.05 && p.time <= swing.activeEnd + 0.07;
+  swordTrail(animDt, cutting, bladeBase, bladeTip, p.move === 'heavy' || p.move === 'attack3' ? 0xffa03c : 0xd8e8ff);
 
   ghostClock -= animDt;
   if ((p.state === 'roll' || p.state === 'backstep') && invulnerable(world) && ghostClock <= 0) {

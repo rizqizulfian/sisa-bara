@@ -6,6 +6,9 @@ export function createEffects(scene) {
   const dustGeo = new THREE.SphereGeometry(0.09, 6, 4);
   const sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.28);
   const ringGeo = new THREE.RingGeometry(0.86, 1, 64);
+  // Bilah cahaya memanjang di sumbu x, runcing di kedua ujung.
+  const cutGeo = new THREE.OctahedronGeometry(1).scale(0.75, 0.045, 0.045);
+  const AXIS_X = new THREE.Vector3(1, 0, 0);
 
   function add(object, life, update) {
     scene.add(object);
@@ -68,6 +71,75 @@ export function createEffects(scene) {
     });
   }
 
+  // Percikan yang menyembur ke satu arah, bukan ke segala penjuru.
+  function spray(x, y, z, dir, color, amount, power = 1) {
+    for (let i = 0; i < amount; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const spark = new THREE.Mesh(sparkGeo, mat);
+      spark.position.set(x, y, z);
+      const v = new THREE.Vector3(dir.x, dir.y, dir.z)
+        .addScaledVector(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.4, Math.random() - 0.5), 0.75)
+        .normalize()
+        .multiplyScalar((5 + Math.random() * 9) * power);
+      spark.lookAt(spark.position.clone().add(v));
+      spark.scale.z = 1 + power;
+      add(spark, 0.18 + Math.random() * 0.22, (k, dt) => {
+        v.y -= 12 * dt;
+        spark.position.addScaledVector(v, dt);
+        mat.opacity = 1 - k;
+      });
+    }
+  }
+
+  // Goresan terang di titik kena, memanjang searah ayunan.
+  function cut(x, y, z, dir, color, size = 1) {
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
+    const mesh = new THREE.Mesh(cutGeo, mat);
+    mesh.position.set(x, y, z);
+    mesh.quaternion.setFromUnitVectors(AXIS_X, new THREE.Vector3(dir.x, dir.y, dir.z).normalize());
+    add(mesh, 0.2, (k) => {
+      mesh.scale.set(size * (0.5 + 1.3 * (1 - (1 - k) ** 3)), size * (1 - k), size * (1 - k));
+      mat.opacity = 1 - k * k;
+    });
+  }
+
+  // Garis angin di belakang badan: nunjukin dari mana ke mana dodge-nya.
+  function streaks(x, z, dirX, dirZ, color, amount) {
+    const along = new THREE.Vector3(dirX, 0, dirZ).normalize();
+    for (let i = 0; i < amount; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const mesh = new THREE.Mesh(cutGeo, mat);
+      const side = (Math.random() - 0.5) * 1.1;
+      const back = Math.random() * 0.7;
+      mesh.position.set(x - along.z * side - along.x * back, 0.25 + Math.random() * 1.5, z + along.x * side - along.z * back);
+      mesh.quaternion.setFromUnitVectors(AXIS_X, along);
+      const length = 0.7 + Math.random() * 0.9;
+      add(mesh, 0.24 + Math.random() * 0.14, (k, dt) => {
+        mesh.position.addScaledVector(along, dt * 3.5 * (1 - k));
+        mesh.scale.set(length * (1 - k * 0.6), 0.28, 0.28);
+        mat.opacity = 0.65 * (1 - k);
+      });
+    }
+  }
+
+  // Debu yang tertinggal ke belakang saat kaki menolak.
+  function kick(x, z, dirX, dirZ, amount) {
+    for (let i = 0; i < amount; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xb5ab9a, transparent: true, depthWrite: false });
+      const puff = new THREE.Mesh(dustGeo, mat);
+      puff.position.set(x + (Math.random() - 0.5) * 0.4, 0.1, z + (Math.random() - 0.5) * 0.4);
+      const speed = 1 + Math.random() * 4;
+      const spread = (Math.random() - 0.5) * 1.8;
+      add(puff, 0.3 + Math.random() * 0.3, (k, dt) => {
+        puff.position.x += (-dirX * speed - dirZ * spread) * dt * (1 - k);
+        puff.position.z += (-dirZ * speed + dirX * spread) * dt * (1 - k);
+        puff.position.y += dt * 0.7;
+        puff.scale.setScalar(1 + k * 2.4);
+        mat.opacity = 0.38 * (1 - k);
+      });
+    }
+  }
+
   function update(dt) {
     for (let i = live.length - 1; i >= 0; i--) {
       const item = live[i];
@@ -81,7 +153,7 @@ export function createEffects(scene) {
     }
   }
 
-  return { dust, sparks, ghost, ring, update };
+  return { dust, sparks, ghost, ring, spray, cut, streaks, kick, update };
 }
 
 // Garis bantu area serangan boss (bisa dimatikan di panel tuning).
@@ -109,5 +181,46 @@ export function createTelegraph(scene) {
     mesh.position.z = shape.z;
     mesh.rotation.z = shape.shape === 'arc' ? shape.facing : 0;
     mat.opacity = 0.08 + 0.3 * strength;
+  };
+}
+
+// Jejak pedang: pita dari posisi bilah beberapa saat terakhir, memudar ke ekor.
+export function createSwordTrail(scene) {
+  const SAMPLES = 14;
+  const LIFE = 0.14;
+  const positions = new Float32Array(SAMPLES * 6);
+  const colors = new Float32Array(SAMPLES * 6);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const index = [];
+  for (let i = 0; i + 1 < SAMPLES; i++) {
+    const a = i * 2;
+    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  geometry.setIndex(index);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  const history = [];
+  const tint = new THREE.Color();
+
+  return function update(dt, active, base, tip, color) {
+    for (const item of history) item.age += dt;
+    if (active && dt > 0) history.unshift({ base: base.clone(), tip: tip.clone(), age: 0 });
+    while (history.length > SAMPLES || (history.length && history.at(-1).age > LIFE)) history.pop();
+    mesh.visible = history.length > 1;
+    if (!mesh.visible) return;
+    tint.set(color);
+    for (let i = 0; i < SAMPLES; i++) {
+      const item = history[Math.min(i, history.length - 1)];
+      positions.set([item.base.x, item.base.y, item.base.z, item.tip.x, item.tip.y, item.tip.z], i * 6);
+      const fade = Math.max(0, 1 - item.age / LIFE) ** 1.5;
+      colors.set([tint.r * fade * 0.12, tint.g * fade * 0.12, tint.b * fade * 0.12, tint.r * fade, tint.g * fade, tint.b * fade], i * 6);
+    }
+    geometry.attributes.position.needsUpdate = true;
+    geometry.attributes.color.needsUpdate = true;
   };
 }

@@ -139,6 +139,7 @@ export function createWarden() {
   let stride = 0;
   let pending = 0;
   let flinch = 0;
+  const shove = vec();
   let roar = 0;
   let blinkIn = 3;
   let smoke = 0;
@@ -328,6 +329,11 @@ export function createWarden() {
     hips.rotation.y = now.twist * 0.35;
     chest.position.set(0, sink + 0.02 + breath * 0.018, now.lean * 0.12);
     chest.rotation.set(now.lean - flinch * 0.1 + breath * 0.02, now.twist, calm ? Math.sin(clock * 0.95) * 0.025 : 0);
+    chest.position.x += shove.x * 0.16;
+    chest.position.z += shove.z * 0.16;
+    chest.rotation.x += shove.z * 0.17 - shove.y * 0.2;
+    chest.rotation.z -= shove.x * 0.2;
+    chest.rotation.y += shove.x * 0.12;
     chest.scale.set(1 + breath * 0.012, 1, 1 + breath * 0.03);
     chest.updateMatrix();
 
@@ -455,6 +461,7 @@ export function createWarden() {
     }
     lastTime = b.time;
     flinch *= Math.exp(-dt * 8);
+    shove.multiplyScalar(Math.exp(-dt * 7));
     roar = Math.max(0, roar - dt);
 
     animate(b, dt, teleported ? 0 : moved);
@@ -481,5 +488,12 @@ export function createWarden() {
     chains.forEach((chain) => chain.draw());
   }
 
-  return { root, pose };
+  /** `dir` = arah dorongan di ruang dunia; badan atas tersentak ke sana. */
+  function hit(dir, power) {
+    const sin = Math.sin(root.rotation.y);
+    const cos = Math.cos(root.rotation.y);
+    shove.set(dir.x * cos - dir.z * sin, dir.y, dir.x * sin + dir.z * cos).multiplyScalar(power);
+  }
+
+  return { root, pose, hit };
 }

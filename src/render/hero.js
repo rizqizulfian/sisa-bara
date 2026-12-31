@@ -442,6 +442,8 @@ export function createHero() {
   let blinkIn = 2;
   let recoil = 0;
   let parried = 0;
+  // Arah dorongan saat kena, di ruang badan.
+  const struck = vec(0, 0, -1);
   const last = vec();
   const velocity = vec();
   const scratch = { shoulder: vec(), target: vec(), pole: vec(), up: vec(0, 1, 0), hip: vec() };
@@ -652,11 +654,14 @@ export function createHero() {
       want.look = 0;
     } else if (p.state === 'hurt') {
       const k = 1 - clamp01(p.time / tuning.hurt.duration);
-      want.lean = -0.45 * k;
-      want.nod = -0.35 * k;
+      // Condong searah dorongan: dari depan ke belakang, dari samping ke samping.
+      want.lean = 0.5 * k * struck.z;
+      want.nod = 0.4 * k * struck.z;
+      tumble.rotation.z = -0.5 * k * struck.x;
       want.hand.set(-0.55, 0.2, -0.05);
       want.off.set(0.5, 0.2, 0);
-      want.footR.set(-0.18, 0.07, -0.28 * k - 0.08);
+      want.footR.set(-0.18 + 0.2 * k * struck.x, 0.07, 0.3 * k * struck.z - 0.08);
+      want.footL.set(0.16 + 0.26 * k * struck.x, 0.07, 0.13);
       want.angry = 1;
       rate = 28;
     } else if (p.state === 'dead') {
@@ -753,5 +758,16 @@ export function createHero() {
     }
   }
 
-  return { root, pose, blade, guardHit: () => (recoil = 1), parry: () => (parried = 1) };
+  // Arah datangnya pukulan di ruang dunia; badan terdorong menjauhinya.
+  function hit(dirX, dirZ, facing) {
+    struck.set(dirX * Math.cos(facing) - dirZ * Math.sin(facing), 0, dirX * Math.sin(facing) + dirZ * Math.cos(facing)).normalize();
+  }
+
+  /** Pangkal dan ujung bilah di ruang dunia, buat jejak tebasan. */
+  function edge(base, tip) {
+    blade.localToWorld(base.set(0, 0, 0.3));
+    blade.localToWorld(tip.set(0, 0, 1.05));
+  }
+
+  return { root, pose, blade, hit, edge, guardHit: () => (recoil = 1), parry: () => (parried = 1) };
 }
