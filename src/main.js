@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TUNING } from './sim/tuning.js';
 import { createWorld, step, invulnerable, attackShape } from './sim/world.js';
 import { createStage } from './render/scene.js';
-import { createWarden } from './render/actors.js';
+import { createWarden } from './render/warden.js';
 import { createHero } from './render/hero.js';
 import { createEffects, createTelegraph } from './render/fx.js';
 import { createAudio } from './audio.js';
@@ -301,7 +301,7 @@ function frame(now) {
   const frozen = mode === 'paused' || world.stop > 0;
   const animDt = frozen ? 0 : dt * (world.slow > 0 ? tuning.feel.perfectScale : 1);
   hero.pose(p, tuning, animDt, b);
-  warden.pose(b, animDt);
+  warden.pose(b, animDt, p);
 
   ghostClock -= animDt;
   if ((p.state === 'roll' || p.state === 'backstep') && invulnerable(world) && ghostClock <= 0) {
