@@ -52,6 +52,7 @@ panel `T` selagi main.
 
 - `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
 - `src/render/` arena, karakter, efek
+  (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.js`)
 - `src/music.js` musik adaptif: tema judul, lagu boss, lapisan amarah
 - `src/main.js` loop, kamera, HUD
 
