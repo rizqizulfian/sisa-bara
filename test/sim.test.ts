@@ -271,7 +271,8 @@ test('a queued attack remembers the direction held when it was pressed', () => {
   faceOff(world);
   run(world, 0.2, { attack: true, lock: true });
   run(world, STEP, { attack: true, move: { x: 1, z: 0 }, lock: true });
-  run(world, 0.2, { lock: true });
+  // Ditambah jeda kena, tebasan kedua baru mulai setelah ini.
+  run(world, 0.28, { lock: true });
   assert.equal(world.player.move, 'attack2');
   assert.equal(world.player.cut, 'downRight');
 });
