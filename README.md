@@ -6,6 +6,10 @@ kode, ga ada aset pihak ketiga selain Three.js (MIT, di `vendor/three`).
 
 ## Main
 
+Online: https://rizqizulfian.github.io/sisa-bara/
+
+Atau di laptop sendiri:
+
     npm start
 
 Buka http://127.0.0.1:5173. Ga perlu `npm install`.
