@@ -1,19 +1,20 @@
 // Penjaga Abu: rig dan animasinya. Semua gerak diturunkan dari state di sim,
 // jadi aba-aba dan lintasan senjata selalu seirama dengan area kenanya.
-import { batchJoints, withoutShadow } from './batch.js';
+import { batchJoints, withoutShadow } from './batch.ts';
 import * as THREE from 'three';
 import { BOSS_ATTACKS } from '../sim/tuning.ts';
+import type { AttackName, Boss, Point } from '../sim/types.ts';
 import {
   createPalette, group, buildHead, buildTorso, buildShoulders, buildHips, buildArm, buildLeg, buildWeapon,
-} from './warden-model.js';
-import { createGlowFactory, createCape, createChain, createMotes, createTrail } from './warden-fx.js';
+} from './warden-model.ts';
+import { createGlowFactory, createCape, createChain, createMotes, createTrail } from './warden-fx.ts';
 
 const { lerp, clamp } = THREE.MathUtils;
-const clamp01 = (v) => clamp(v, 0, 1);
-const smooth = (v) => { const x = clamp01(v); return x * x * (3 - 2 * x); };
-const outQuad = (v) => 1 - (1 - clamp01(v)) ** 2;
+const clamp01 = (v: number) => clamp(v, 0, 1);
+const smooth = (v: number) => { const x = clamp01(v); return x * x * (3 - 2 * x); };
+const outQuad = (v: number) => 1 - (1 - clamp01(v)) ** 2;
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 const HIP = 1.22;
 const UPPER = 0.68;
@@ -30,9 +31,10 @@ const REST = {
   footRx: -0.46, footRy: ANKLE, footRz: -0.18, footLx: 0.48, footLy: ANKLE, footLz: 0.24,
   offx: 1.05, offy: 1.12, offz: 0.3,
 };
-const pose0 = (changes) => ({ ...REST, roll: 0, two: 1, open: 1, anger: 1, ...changes });
+type Pose = typeof REST;
+const pose0 = (changes: Partial<Pose>): Pose => ({ ...REST, roll: 0, two: 1, open: 1, anger: 1, ...changes });
 
-const WOUND = {
+const WOUND: Record<AttackName, Pose> = {
   sweep: pose0({ yaw: 2.3, pitch: 0.05, reach: 0.75, height: 1.7, side: -0.1, roll: -1.57, twist: 0.7, lean: 0.12, drop: 0.22, jaw: 0.4, footRz: -0.5, footLz: 0.4, footLx: 0.55 }),
   combo1: pose0({ yaw: 1.8, pitch: -0.3, reach: 0.75, height: 1.9, side: -0.1, roll: -1.57, twist: 0.55, lean: 0.05, drop: 0.16, jaw: 0.3, footRz: -0.45, footLz: 0.35 }),
   combo2: pose0({ yaw: -1.8, pitch: -0.1, reach: 0.8, height: 1.75, side: -0.15, roll: 1.57, twist: -0.6, lean: 0.16, drop: 0.22, jaw: 0.3, footRz: 0.3, footLz: -0.3 }),
@@ -41,7 +43,7 @@ const WOUND = {
   nova: pose0({ yaw: -0.12, pitch: -1.55, reach: 0.82, height: 2.5, side: -0.42, twist: 0, lean: -0.24, drop: 0.14, bow: -0.22, two: 0, offx: 1.6, offy: 2.15, offz: 0.45, jaw: 1, footRx: -0.64, footLx: 0.66 }),
 };
 const AIR = pose0({ yaw: 0.05, pitch: -2.25, reach: 0.25, height: 2.85, side: -0.22, lean: -0.12, drop: 0.2, jaw: 0.9, footRy: 0.75, footRz: -0.35, footLy: 0.6, footLz: 0.35 });
-const STRUCK = {
+const STRUCK: Record<AttackName, Pose> = {
   sweep: pose0({ yaw: -2.0, pitch: 0.12, reach: 0.9, height: 1.5, side: -0.2, roll: -1.57, twist: -0.65, lean: 0.36, drop: 0.3, jaw: 0.9, footRz: -0.3, footLz: 0.75 }),
   combo1: pose0({ yaw: -1.5, pitch: 0.2, reach: 0.9, height: 1.55, side: -0.2, roll: -1.57, twist: -0.5, lean: 0.3, drop: 0.24, jaw: 0.6, footLz: 0.65 }),
   combo2: pose0({ yaw: 1.7, pitch: 0.15, reach: 0.85, height: 1.55, side: -0.15, roll: 1.57, twist: 0.55, lean: 0.3, drop: 0.26, jaw: 0.8, footRz: 0.5 }),
@@ -57,10 +59,10 @@ const DEAD = {
   ...STAGGER, yaw: -0.35, pitch: 0.03, reach: 0.5, height: 0.14, side: -1.25, roll: 1.5, lean: 0.62, drop: 0.78, bow: 0.8,
   jaw: 0.8, open: 1, anger: -0.8, offx: 0.7, offy: 0.14, offz: 0.85,
 };
-const KEYS = Object.keys(REST);
+const KEYS = Object.keys(REST) as (keyof Pose)[];
 
 /** Arah gagang dan titik genggaman dari sebuah pose. */
-function shaft(s, grip, dir) {
+function shaft(s: Pose, grip: THREE.Vector3, dir: THREE.Vector3) {
   const around = s.yaw * 0.8;
   grip.set(s.side + Math.sin(around) * s.reach, s.height, Math.cos(around) * s.reach);
   dir.set(Math.sin(s.yaw) * Math.cos(s.pitch), -Math.sin(s.pitch), Math.cos(s.yaw) * Math.cos(s.pitch));
@@ -68,7 +70,10 @@ function shaft(s, grip, dir) {
 
 // IK dua ruas: cari siku/lutut dari posisi pangkal dan target ujung.
 const ik = { dir: vec(), bend: vec(), joint: vec(), end: vec() };
-function solve(upper, lower, origin, target, pole, a, b) {
+function solve(
+  upper: THREE.Object3D, lower: THREE.Object3D,
+  origin: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3, a: number, b: number,
+) {
   const { dir, bend, joint, end } = ik;
   dir.subVectors(target, origin);
   const d = clamp(dir.length(), Math.abs(a - b) + 0.01, a + b - 0.001);
@@ -86,7 +91,7 @@ function solve(upper, lower, origin, target, pole, a, b) {
 
 const basis = { x: vec(), y: vec(), z: vec(), m: new THREE.Matrix4() };
 /** Arahkan +z lokal ke `forward`, dengan +y sedekat mungkin ke `up`. */
-function orient(node, forward, up) {
+function orient(node: THREE.Object3D, forward: THREE.Vector3, up: THREE.Vector3) {
   const { x, y, z, m } = basis;
   z.copy(forward).normalize();
   x.crossVectors(up, z).normalize();
@@ -136,7 +141,7 @@ export function createWarden() {
   let from = { ...REST };
   let key = '';
   let lastTime = 0;
-  let lastHp = null;
+  let lastHp: number | null = null;
   let enraged = false;
   let clock = 0;
   let stride = 0;
@@ -155,17 +160,17 @@ export function createWarden() {
     hip: vec(), at: vec(), velocity: vec(), sample: { ...REST }, sampleGrip: vec(), sampleDir: vec(),
   };
 
-  const mix = (out, a, b, k) => {
+  const mix = (out: Pose, a: Pose, b: Pose, k: number) => {
     for (const name of KEYS) out[name] = lerp(a[name], b[name], k);
   };
-  const chase = (want, dt, rate) => mix(now, now, want, 1 - Math.exp(-dt * rate));
+  const chase = (want: Pose, dt: number, rate: number) => mix(now, now, want, 1 - Math.exp(-dt * rate));
 
-  function walk(want, moved) {
+  function walk(want: Pose, moved: number) {
     stride += moved * 2.3;
-    for (const [foot, phase] of [['R', 0], ['L', Math.PI]]) {
+    for (const [foot, phase] of [['R', 0], ['L', Math.PI]] as const) {
       const a = stride + phase;
-      want[`foot${foot}z`] = Math.sin(a) * 0.5;
-      want[`foot${foot}y`] = ANKLE + Math.max(0, Math.cos(a)) * 0.28;
+      want[`foot${foot}z` as const] = Math.sin(a) * 0.5;
+      want[`foot${foot}y` as const] = ANKLE + Math.max(0, Math.cos(a)) * 0.28;
     }
     want.drop = 0.16 - Math.abs(Math.cos(stride)) * 0.12;
     want.twist = Math.sin(stride) * 0.12;
@@ -175,25 +180,25 @@ export function createWarden() {
     want.open = 0.95;
   }
 
-  /** Isi `now` sesuai state boss. */
-  function animate(b, dt, moved) {
-    const attack = BOSS_ATTACKS[b.attack];
+  /** Isi `now` sesuai state boss. `b.attack` selalu terisi selama serangan berjalan. */
+  function animate(b: Boss, dt: number, moved: number) {
+    const attack = BOSS_ATTACKS[b.attack!];
     if (b.state === 'windup') {
-      mix(now, from, WOUND[b.attack], smooth(b.time / Math.min(b.windup, 0.55)));
+      mix(now, from, WOUND[b.attack!], smooth(b.time / Math.min(b.windup, 0.55)));
       // Ditahan sambil gemetar: tenaganya kelihatan sedang ditimbun.
       const held = smooth((b.time - 0.55) / 0.3);
       now.yaw += Math.sin(b.time * 41) * 0.014 * held;
       now.pitch -= (0.08 + Math.sin(b.time * 33) * 0.012) * held;
     } else if (b.state === 'air') {
-      mix(now, from, AIR, smooth(b.time / (attack.air * 0.5)));
-      now.lift = Math.sin(Math.PI * clamp01(b.time / attack.air)) * 3.4;
+      mix(now, from, AIR, smooth(b.time / (attack.air! * 0.5)));
+      now.lift = Math.sin(Math.PI * clamp01(b.time / attack.air!)) * 3.4;
     } else if (b.state === 'active') {
-      const start = b.attack === 'leap' ? AIR : WOUND[b.attack];
-      mix(now, start, STRUCK[b.attack], outQuad(b.time / (attack.active * 0.75)));
+      const start = b.attack === 'leap' ? AIR : WOUND[b.attack!];
+      mix(now, start, STRUCK[b.attack!], outQuad(b.time / (attack.active * 0.75)));
     } else if (b.state === 'recovery') {
       // Serangan berantai berhenti di ujung ayunan, langsung disambung.
       const k = attack.next ? 0 : smooth((b.time - attack.recovery * 0.45) / (attack.recovery * 0.55));
-      mix(now, STRUCK[b.attack], REST, k);
+      mix(now, STRUCK[b.attack!], REST, k);
       now.drop += Math.sin(Math.PI * clamp01(b.time / 0.3)) * 0.07;
     } else if (b.state === 'stagger') {
       chase(STAGGER, dt, 9);
@@ -207,7 +212,7 @@ export function createWarden() {
     }
   }
 
-  function updateFace(b, dt, player, calm) {
+  function updateFace(b: Boss, dt: number, player: Point | undefined, calm: boolean) {
     let bearing = 0;
     let distance = 6;
     if (player) {
@@ -247,7 +252,7 @@ export function createWarden() {
     }
   }
 
-  function updateGlow(b, dt) {
+  function updateGlow(b: Boss, dt: number) {
     // Jadwal nyala senjata: ini aba-aba buat roll, jangan diubah sembarangan.
     let glow = b.enraged && b.state !== 'dead' ? 0.18 : 0;
     let tell = 0;
@@ -286,9 +291,9 @@ export function createWarden() {
     m.ember.emissiveIntensity = ((b.enraged ? 2.1 : 0.8) + charge * 0.5 + flinch) * life;
   }
 
-  function updateMotes(b, dt) {
+  function updateMotes(b: Boss, dt: number) {
     const { at, velocity } = tmp;
-    const scatter = (n) => (Math.random() - 0.5) * n;
+    const scatter = (n: number) => (Math.random() - 0.5) * n;
     smoke -= dt;
     if (smoke <= 0 && b.state !== 'dead') {
       smoke = b.enraged ? 0.03 : 0.09;
@@ -314,7 +319,7 @@ export function createWarden() {
     }
   }
 
-  function burst(amount, speed) {
+  function burst(amount: number, speed: number) {
     const { at, velocity } = tmp;
     for (let i = 0; i < amount; i++) {
       at.set((Math.random() - 0.5) * 0.5, HIP + 0.7 - now.drop, 0.55);
@@ -323,7 +328,7 @@ export function createWarden() {
     }
   }
 
-  function apply(dt) {
+  function apply(dt: number) {
     const calm = key.startsWith('idle') || key.startsWith('approach');
     const breath = Math.sin(clock * 1.9) * (calm ? 1 : 0.25);
     body.position.y = now.lift;
@@ -386,7 +391,7 @@ export function createWarden() {
       const which = side < 0 ? 'R' : 'L';
       hip.set(side * 0.27, sink, 0);
       pole.set(side * 0.35, side < 0 ? -1.4 * now.kneel : 0, 1);
-      target.set(now[`foot${which}x`], now[`foot${which}y`], now[`foot${which}z`]);
+      target.set(now[`foot${which}x` as const], now[`foot${which}y` as const], now[`foot${which}z` as const]);
       const end = solve(leg.thigh, leg.shin, hip, target, pole, THIGH, THIGH);
       leg.foot.position.copy(end);
       leg.foot.rotation.set(Math.max(0, end.y - ANKLE) * 0.7 + (side < 0 ? now.kneel * 0.7 : 0), side * 0.2, 0);
@@ -402,8 +407,8 @@ export function createWarden() {
   }
 
   /** Jejak ayunan mengikuti lintasan yang sama persis dengan senjatanya. */
-  function updateTrail(b) {
-    const attack = BOSS_ATTACKS[b.attack];
+  function updateTrail(b: Boss) {
+    const attack = BOSS_ATTACKS[b.attack!];
     let start = 0;
     let end = 0;
     let strength = 0;
@@ -419,10 +424,10 @@ export function createWarden() {
       end = 1;
       strength = 0.85 * (1 - fade);
     }
-    const a = b.attack === 'leap' ? AIR : WOUND[b.attack];
+    const a = b.attack === 'leap' ? AIR : WOUND[b.attack!];
     trail(start, end, strength, (u, inner, outer) => {
       const { sample, sampleGrip, sampleDir } = tmp;
-      mix(sample, a, STRUCK[b.attack], u);
+      mix(sample, a, STRUCK[b.attack!], u);
       shaft(sample, sampleGrip, sampleDir);
       inner.copy(sampleGrip).addScaledVector(sampleDir, 1.55);
       outer.copy(sampleGrip).addScaledVector(sampleDir, 2.85);
@@ -431,7 +436,7 @@ export function createWarden() {
     });
   }
 
-  function pose(b, dt, player) {
+  function pose(b: Boss, dt: number, player?: Point) {
     clock += dt;
     const moved = Math.hypot(b.x - last.x, b.z - last.z);
     const teleported = !started || moved > 2.5;
@@ -492,7 +497,7 @@ export function createWarden() {
   }
 
   /** `dir` = arah dorongan di ruang dunia; badan atas tersentak ke sana. */
-  function hit(dir, power) {
+  function hit(dir: THREE.Vector3Like, power: number) {
     const sin = Math.sin(root.rotation.y);
     const cos = Math.cos(root.rotation.y);
     shove.set(dir.x * cos - dir.z * sin, dir.y, dir.x * sin + dir.z * cos).multiplyScalar(power);

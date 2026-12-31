@@ -1,7 +1,11 @@
 import * as THREE from 'three';
+import type { HitShape } from '../sim/types.ts';
+import { isMesh } from './batch.ts';
 
-export function createEffects(scene) {
-  const live = [];
+type Animate = (k: number, dt: number) => void;
+
+export function createEffects(scene: THREE.Scene) {
+  const live: { object: THREE.Object3D; life: number; age: number; update: Animate }[] = [];
   // Geometri dipakai bareng; yang dibuang per efek cuma materialnya.
   const dustGeo = new THREE.SphereGeometry(0.09, 6, 4);
   // Percikan: jarum runcing di kedua ujung, memanjang di sumbu z.
@@ -19,12 +23,12 @@ export function createEffects(scene) {
     scene.add(sample);
   }
 
-  function add(object, life, update) {
+  function add(object: THREE.Object3D, life: number, update: Animate) {
     scene.add(object);
     live.push({ object, life, age: 0, update });
   }
 
-  function dust(x, z, amount, spread = 1.6) {
+  function dust(x: number, z: number, amount: number, spread = 1.6) {
     for (let i = 0; i < amount; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0x9d9486, transparent: true, depthWrite: false });
       const puff = new THREE.Mesh(dustGeo, mat);
@@ -41,7 +45,7 @@ export function createEffects(scene) {
     }
   }
 
-  function sparks(x, y, z, color, amount) {
+  function sparks(x: number, y: number, z: number, color: number, amount: number) {
     for (let i = 0; i < amount; i++) {
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true });
       const spark = new THREE.Mesh(sparkGeo, mat);
@@ -57,13 +61,13 @@ export function createEffects(scene) {
   }
 
   // Bayangan sisa badan selama i-frame, supaya kebalnya kelihatan.
-  function ghost(source, color, life = 0.24) {
+  function ghost(source: THREE.Object3D, color: number, life = 0.24) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false });
     // Cuma mesh yang disalin. Lampu jangan ikut: jumlah lampu berubah = semua shader dibuat ulang.
     const copy = new THREE.Group();
     source.updateMatrixWorld(true);
     source.traverseVisible((node) => {
-      if (!node.isMesh) return;
+      if (!isMesh(node)) return;
       const mesh = new THREE.Mesh(node.geometry, mat);
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(node.matrixWorld);
@@ -73,7 +77,7 @@ export function createEffects(scene) {
     add(copy, life, (k) => (mat.opacity = 0.35 * (1 - k)));
   }
 
-  function ring(x, z, radius, color, life = 0.45) {
+  function ring(x: number, z: number, radius: number, color: number, life = 0.45) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false });
     const mesh = new THREE.Mesh(ringGeo, mat);
     mesh.rotation.x = -Math.PI / 2;
@@ -85,7 +89,7 @@ export function createEffects(scene) {
   }
 
   // Percikan yang menyembur ke satu arah, bukan ke segala penjuru.
-  function spray(x, y, z, dir, color, amount, power = 1) {
+  function spray(x: number, y: number, z: number, dir: THREE.Vector3Like, color: number, amount: number, power = 1) {
     for (let i = 0; i < amount; i++) {
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
       const spark = new THREE.Mesh(sparkGeo, mat);
@@ -106,7 +110,7 @@ export function createEffects(scene) {
   }
 
   // Goresan terang di titik kena, memanjang searah ayunan.
-  function cut(x, y, z, dir, color, size = 1) {
+  function cut(x: number, y: number, z: number, dir: THREE.Vector3Like, color: number, size = 1) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
     const mesh = new THREE.Mesh(cutGeo, mat);
     mesh.position.set(x, y, z);
@@ -118,7 +122,7 @@ export function createEffects(scene) {
   }
 
   // Garis angin di belakang badan: nunjukin dari mana ke mana dodge-nya.
-  function streaks(x, z, dirX, dirZ, color, amount) {
+  function streaks(x: number, z: number, dirX: number, dirZ: number, color: number, amount: number) {
     const along = new THREE.Vector3(dirX, 0, dirZ).normalize();
     for (let i = 0; i < amount; i++) {
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -137,7 +141,7 @@ export function createEffects(scene) {
   }
 
   // Debu yang tertinggal ke belakang saat kaki menolak.
-  function kick(x, z, dirX, dirZ, amount) {
+  function kick(x: number, z: number, dirX: number, dirZ: number, amount: number) {
     for (let i = 0; i < amount; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xb5ab9a, transparent: true, depthWrite: false });
       const puff = new THREE.Mesh(dustGeo, mat);
@@ -154,14 +158,14 @@ export function createEffects(scene) {
     }
   }
 
-  function update(dt) {
+  function update(dt: number) {
     for (let i = live.length - 1; i >= 0; i--) {
       const item = live[i];
       item.age += dt;
       const k = item.age / item.life;
       if (k >= 1) {
         scene.remove(item.object);
-        item.object.traverse((node) => node.material?.dispose());
+        item.object.traverse((node) => isMesh(node) && node.material.dispose());
         live.splice(i, 1);
       } else item.update(k, dt);
     }
@@ -171,7 +175,7 @@ export function createEffects(scene) {
 }
 
 // Garis bantu area serangan boss (bisa dimatikan di panel tuning).
-export function createTelegraph(scene) {
+export function createTelegraph(scene: THREE.Scene) {
   const mat = new THREE.MeshBasicMaterial({ color: 0xff4b33, transparent: true, side: THREE.DoubleSide, depthWrite: false });
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
   mesh.rotation.x = -Math.PI / 2;
@@ -180,7 +184,7 @@ export function createTelegraph(scene) {
   scene.add(mesh);
   let key = '';
 
-  return function show(shape, strength) {
+  return function show(shape: HitShape | null, strength: number) {
     mesh.visible = Boolean(shape);
     if (!shape) return;
     const arc = shape.shape === 'arc' ? shape.arc : Math.PI * 2;
@@ -199,7 +203,7 @@ export function createTelegraph(scene) {
 }
 
 // Jejak pedang: pita dari posisi bilah beberapa saat terakhir, memudar ke ekor.
-export function createSwordTrail(scene) {
+export function createSwordTrail(scene: THREE.Scene) {
   const SAMPLES = 14;
   const LIFE = 0.14;
   const positions = new Float32Array(SAMPLES * 6);
@@ -207,7 +211,7 @@ export function createSwordTrail(scene) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const index = [];
+  const index: number[] = [];
   for (let i = 0; i + 1 < SAMPLES; i++) {
     const a = i * 2;
     index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
@@ -218,13 +222,13 @@ export function createSwordTrail(scene) {
   }));
   mesh.frustumCulled = false;
   scene.add(mesh);
-  const history = [];
+  const history: { base: THREE.Vector3; tip: THREE.Vector3; age: number }[] = [];
   const tint = new THREE.Color();
 
-  return function update(dt, active, base, tip, color) {
+  return function update(dt: number, active: boolean, base: THREE.Vector3, tip: THREE.Vector3, color: number) {
     for (const item of history) item.age += dt;
     if (active && dt > 0) history.unshift({ base: base.clone(), tip: tip.clone(), age: 0 });
-    while (history.length > SAMPLES || (history.length && history.at(-1).age > LIFE)) history.pop();
+    while (history.length > SAMPLES || (history.length && history.at(-1)!.age > LIFE)) history.pop();
     mesh.visible = history.length > 1;
     if (!mesh.visible) return;
     tint.set(color);
