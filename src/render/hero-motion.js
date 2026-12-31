@@ -65,8 +65,10 @@ export function createGait(scale) {
     const sin = Math.sin(p.facing);
     const cos = Math.cos(p.facing);
     if (speed > 0.3) {
-      dirX = (quickX * cos - quickZ * sin) / speed;
-      dirZ = (quickX * sin + quickZ * cos) / speed;
+      // Balik arah melewati nol: kaki yang melayang pulang ke bawah badan dulu, tidak meloncat.
+      const turn = walking ? ease(dt, 18) : 1;
+      dirX += ((quickX * cos - quickZ * sin) / speed - dirX) * turn;
+      dirZ += ((quickX * sin + quickZ * cos) / speed - dirZ) * turn;
     }
     const lx = quickX - slowX;
     const lz = quickZ - slowZ;
@@ -134,11 +136,11 @@ export function createGait(scale) {
     // Bergeser atau mundur berarti ada yang diawasi: perisai naik, pedang siap.
     const ready = clamp01(1.15 - dirZ * 1.3);
     const free = 1 - ready * 0.6;
-    const swing = lerp(0.075, lerp(0.13, 0.2, dash), run) * free;
+    const swing = lerp(0.075, lerp(0.17, 0.23, dash), run) * free;
 
     want.twist = -0.05;
-    want.lean = lerp(0.07, lerp(0.17, 0.33, dash), run) * lerp(0.35, 1, clamp01(dirZ)) + 0.02;
-    want.drop = lerp(0.045, lerp(0.085, 0.1, dash), run);
+    want.lean = lerp(0.07, lerp(0.23, 0.38, dash), run) * lerp(0.35, 1, clamp01(dirZ)) + 0.02;
+    want.drop = lerp(0.038, lerp(0.085, 0.1, dash), run);
     want.nod = lerp(0.07, 0.02, run);
     want.roll = -dirX * 0.09 * run;
     want.angry = lerp(0.2, 0.7, Math.max(run, ready));
@@ -209,7 +211,7 @@ export function createGait(scale) {
   function fly(foot, x, z, yaw, pitch, height, carry, tuck) {
     const s = foot.s;
     const e = s * s * (3 - 2 * s);
-    const bend = (s * (1 - s) ** 2 - s * s * (1 - s)) * carry;
+    const bend = (s * (1 - s) ** 2 * 0.85 - s * s * (1 - s) * 0.85) * carry;
     const arc = Math.sin(Math.PI * s ** 0.8);
     const back = ankleZ(pitch);
     foot.yaw = foot.fromYaw + wrap(yaw - foot.fromYaw) * e;
@@ -246,10 +248,11 @@ export function createGait(scale) {
     const before = foot.s;
     foot.s = at >= foot.since ? (at - foot.since) / Math.max(0.05, 1 - foot.since) : 1;
     if (foot.s < before) foot.s = 1;
-    const front = lead / scale;
+    // Fasenya lewat sedikit di antara dua frame: titik mendaratnya dimundurkan sejauh itu.
+    const front = (lead - (foot.s >= 1 ? Math.min(at, 0.2) * stride : 0)) / scale;
     const x = foot.side * lane * Math.cos(hipYaw) + dirX * front;
     const z = -foot.side * lane * Math.sin(hipYaw) + dirZ * front;
-    const carry = (stride * (1 - duty) * 0.4) / scale;
+    const carry = (stride * (1 - foot.since)) / scale;
     fly(foot, x, z, hipYaw + foot.side * 0.1, strike, lift, carry, 0.35 * run * Math.max(0, ahead));
     if (foot.s >= 1) plant(foot, p);
   }
@@ -359,21 +362,21 @@ export function hurtPose(want, p, tuning, blow) {
   const behind = Math.max(0, z);
   const across = Math.abs(x);
 
-  want.lean = (0.72 * behind - 0.52 * front) * k + crush * 0.5 * k * (1 - behind);
+  want.lean = (0.55 * behind - 0.52 * front * (1 - crush)) * k + crush * 0.55 * k * (1 - behind);
   want.roll = -0.6 * x * k;
   want.twist = (0.7 * x - 0.4 * front * (1 - across)) * k;
   want.swivel = 0.25 * x * k;
   want.shiftX = 0.13 * x * k;
   want.shiftZ = 0.12 * z * k;
-  want.drop = 0.05 + (0.07 + crush * 0.13) * k;
+  want.drop = 0.05 + (0.07 + crush * 0.17) * k;
   want.nod = (0.45 * behind - 0.5 * front * (1 - crush) + 0.35 * crush) * whip;
   want.look = 0.55 * x * whip;
   want.cock = -0.45 * x * whip;
 
   // Lengan tertinggal: dari depan terlempar ke depan, dari belakang tertarik ke belakang.
-  want.hand.set(-0.42 - 0.1 * k + 0.12 * Math.max(0, x) * k, 0.08 + (0.26 * front + 0.14 * across - 0.12 * crush) * k, 0.1 + (0.2 * front - 0.36 * behind) * k);
-  want.aim.set(-0.6 - 0.5 * k, -0.35 + (0.75 * front + 0.4 * across) * k, 0.6 - 0.8 * behind * k);
-  want.off.set(0.38 + 0.12 * k + 0.08 * x * k, 0.12 + (0.24 * front + 0.26 * Math.max(0, x)) * k, 0.14 + (0.16 * front - 0.34 * behind) * k);
+  want.hand.set(-0.42 - 0.1 * k + 0.12 * Math.max(0, x) * k, 0.08 + (0.26 * front + 0.14 * across - 0.34 * crush) * k, 0.1 + (0.2 * front - 0.36 * behind) * k);
+  want.aim.set(-0.6 - 0.5 * k, -0.35 + (0.75 * front - 0.7 * crush + 0.4 * across) * k, 0.6 - 0.8 * behind * k);
+  want.off.set(0.38 + 0.12 * k + 0.08 * x * k, 0.12 + (0.24 * front - 0.3 * crush + 0.26 * Math.max(0, x)) * k, 0.14 + (0.16 * front - 0.34 * behind) * k);
   want.face.set(0.75, 0.3 * k, 0.65 - 0.5 * across * k);
   if (blow.broken) {
     // Perisai jebol: terhempas ke samping, dada terbuka.
@@ -392,20 +395,20 @@ export function hurtPose(want, p, tuning, blow) {
 
 /** Pukulan yang tertahan perisai: `recoil` 1 -> 0. */
 export function guardJolt(want, blow, recoil) {
-  const k = recoil * blow.power;
+  const k = recoil * blow.power * 1.35;
   const { x, z, crush } = blow;
   want.off.x += 0.13 * x * k;
   want.off.y += (0.05 * Math.abs(x) - 0.1 * crush) * k;
   want.off.z -= 0.16 * k;
   want.face.x += 0.7 * x * k;
   want.face.y += (0.15 + 0.55 * crush) * k;
-  want.lean += (0.32 * z + 0.12 * crush) * k;
-  want.roll -= 0.3 * x * k;
+  want.lean += (0.34 * z + 0.45 * crush) * k;
+  want.roll -= 0.42 * x * k;
   want.twist += 0.42 * x * k;
   want.swivel += 0.12 * x * k;
-  want.shiftX += 0.09 * x * k;
+  want.shiftX += 0.12 * x * k;
   want.shiftZ += 0.11 * z * k;
-  want.drop += (0.05 + 0.1 * crush) * k;
+  want.drop += (0.05 + 0.15 * crush) * k;
   want.nod += 0.2 * k;
   want.cock -= 0.18 * x * k;
 }

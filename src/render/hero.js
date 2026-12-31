@@ -228,7 +228,7 @@ export function createHero() {
     }
     if (stepping) gait.feet(now, want, p, dt);
     else gait.release();
-    recoil *= Math.exp(-dt * 7);
+    recoil *= Math.exp(-dt * 5.5);
     parried *= Math.exp(-dt * 7);
     apply(p);
     root.updateMatrixWorld(true);
