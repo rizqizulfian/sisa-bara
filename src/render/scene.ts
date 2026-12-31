@@ -8,7 +8,7 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   softenShadows();
   // Tepi sudah dihaluskan di jalur HDR (post.ts), kanvasnya sendiri ga perlu.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  let ratio = Math.min(devicePixelRatio, 1.3);
+  let ratio = Math.min(devicePixelRatio, 1.15);
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;

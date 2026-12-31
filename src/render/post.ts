@@ -5,7 +5,9 @@ import { isMesh } from './batch.ts';
 
 const FULLSCREEN = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const NOISE = 'float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
-const MOVING = 1;
+/** Lapisan kamera: bayangan sisa roll ga ikut terpantul, tiap badan punya lapisan geraknya sendiri. */
+export const GHOSTS = 1;
+const MOVING = 2;
 const GLOWS = 7;
 
 const FOG_LIGHT = `
@@ -128,8 +130,8 @@ const FINAL = `
     // Bayangan ke biru kehijauan, sorotan ke hangat; makin merah saat boss mengamuk.
     float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
     float high = smoothstep(0.12, 0.7, light);
-    color *= mix(mix(vec3(0.86, 1.0, 1.08), vec3(1.02, 0.94, 1.0), heat), mix(vec3(1.06, 1.0, 0.92), vec3(1.14, 0.98, 0.84), heat), high);
-    color = mix(vec3(light), color, 1.1 - faint * 0.6 - focus * 0.8);
+    color *= mix(mix(vec3(0.92, 1.0, 1.02), vec3(1.02, 0.94, 1.0), heat), mix(vec3(1.06, 1.0, 0.92), vec3(1.14, 0.98, 0.84), heat), high);
+    color = mix(vec3(light), color, 0.94 - faint * 0.5 - focus * 0.8);
     color = mix(color, color * color * (3.0 - 2.0 * color), 0.42 + focus * 0.3);
     vec2 corner = vUv - 0.5;
     float edge = smoothstep(0.32, 0.86, length(corner));
@@ -208,11 +210,12 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
   const viewProjection = new THREE.Matrix4();
   const lastViewProjection = new THREE.Matrix4();
   const movers: { mesh: THREE.Mesh; was: THREE.Matrix4 }[] = [];
-  for (const body of bodies) {
+  camera.layers.enable(GHOSTS);
+  bodies.forEach((body, index) => {
     body.traverse((node) => {
       if (!isMesh(node) || node.material.transparent) return;
       const mover = { mesh: node, was: node.matrixWorld.clone() };
-      node.layers.enable(MOVING);
+      node.layers.enable(MOVING + index);
       const { was, now } = motionMaterial.uniforms;
       node.onBeforeRender = (_r, _s, _c, _g, material) => {
         if (material !== motionMaterial) return;
@@ -222,7 +225,7 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
       };
       movers.push(mover);
     });
-  }
+  });
 
   const size = new THREE.Vector2();
   let sized = '';
@@ -235,7 +238,7 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
     main.samples = quality.lite ? 2 : 4;
     main.dispose();
     scaled(main, 1);
-    scaled(mirror, quality.lite ? 0.25 : 0.5);
+    scaled(mirror, quality.lite ? 0.25 : 0.42);
     scaled(motion, 0.5);
     scaled(fog, 0.25);
     finalPass.uniforms.pixels.value.copy(size);
@@ -279,21 +282,23 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
     surface.visible = true;
   }
 
-  function trackMotion() {
+  function trackMotion(fast: boolean[]) {
     const { background } = scene;
     scene.background = null;
     scene.overrideMaterial = motionMaterial;
-    camera.layers.set(MOVING);
+    const { mask } = camera.layers;
+    camera.layers.disableAll();
+    fast.forEach((on, i) => on && camera.layers.enable(MOVING + i));
     renderer.setRenderTarget(motion);
     renderer.render(scene, camera);
-    camera.layers.set(0);
+    camera.layers.mask = mask;
     scene.overrideMaterial = null;
     scene.background = background;
   }
 
   let still = true;
-  /** `fast` = ada yang bergerak cukup cepat buat diburamkan. */
-  function render(time: number, dt: number, mood: Mood, fast: boolean, blur: boolean) {
+  /** `fast` = badan mana saja yang bergerak cukup cepat buat diburamkan. */
+  function render(time: number, dt: number, mood: Mood, fast: boolean[], blur: boolean) {
     resize();
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
@@ -302,8 +307,8 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
     renderer.render(scene, camera);
 
     viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const tracking = blur && fast && !still && !quality.lite;
-    if (tracking) trackMotion();
+    const tracking = blur && fast.some(Boolean) && !still && !quality.lite;
+    if (tracking) trackMotion(fast);
     for (const { mesh, was } of movers) was.copy(mesh.matrixWorld);
 
     const { uniforms: f } = finalPass;
@@ -337,7 +342,7 @@ export function createPost({ renderer, scene, camera, moon, surface, reflection,
     renderer.compile(scene, camera);
     lastViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     viewProjection.copy(lastViewProjection);
-    trackMotion();
+    trackMotion(bodies.map(() => true));
     renderer.setRenderTarget(null);
   }
 

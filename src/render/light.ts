@@ -5,7 +5,7 @@ import * as THREE from 'three';
 /** Harus dipanggil sebelum bahan pertama dibuat jadi shader. */
 export function softenShadows() {
   const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
-  const start = chunk.indexOf('// Hardware PCF');
+  const start = chunk.indexOf('vec2 texelSize', chunk.indexOf('float getShadow( sampler2DShadow'));
   const end = chunk.indexOf(') * 0.2;', start);
   if (start < 0 || end < 0) {
     console.warn('Bayangan lembut dilewati: shader Three.js berubah.');

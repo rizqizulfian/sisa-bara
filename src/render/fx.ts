@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HitShape } from '../sim/types.ts';
 import { isMesh } from './batch.ts';
+import { GHOSTS } from './post.ts';
 import { createParticles } from './particles.ts';
 
 type Animate = (k: number, dt: number) => void;
@@ -73,6 +74,7 @@ export function createEffects(scene: THREE.Scene) {
     source.traverseVisible((node) => {
       if (!isMesh(node)) return;
       const mesh = new THREE.Mesh(node.geometry, mat);
+      mesh.layers.set(GHOSTS);
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(node.matrixWorld);
       mesh.frustumCulled = node.frustumCulled;

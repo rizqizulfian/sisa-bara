@@ -42,7 +42,7 @@ L3 lari, R3 lock-on.
 - Kena setelah roll = dikasih tahu "KECEPETAN" atau "TELAT".
 
 Semua angkanya ada di `src/sim/tuning.ts`, dan bisa digeser langsung lewat
-panel `T` selagi main.
+panel `T` selagi main. Di panel itu juga ada mode ringan kalau gamenya terasa berat.
 
 ## Serangan dan perisai
 
@@ -66,7 +66,7 @@ panel `T` selagi main.
 ## Struktur
 
 - `src/sim/` aturan main dalam TypeScript, tanpa grafis, dites di GitHub Actions
-- `src/render/` arena, karakter, efek
+- `src/render/` arena, karakter, efek. `post.ts` = jalur gambar (pantulan air, cahaya di kabut, motion blur, color grade), `light.ts` = bayangan lembut dan cahaya tembus kain, `particles.ts` = semua butiran
   (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.ts`)
 - `src/music.ts` musik adaptif: tema judul, lagu boss, lapisan amarah
 - `src/main.ts` loop, kamera, HUD

@@ -22,6 +22,7 @@ declare global {
 
 const STEP = 1 / 120;
 const STORAGE = 'sisa-bara.tuning.v1';
+const LITE = 'sisa-bara.lite';
 type Group = 'roll' | 'feel';
 type Slider = { [G in Group]: [group: G, key: keyof Tuning[G], label: string, min: number, max: number, step: number] }[Group];
 const SLIDERS: Slider[] = [
@@ -348,6 +349,22 @@ $('reset').addEventListener('click', () => {
 });
 buildPanel();
 
+const lite = $<HTMLInputElement>('lite');
+try {
+  lite.checked = localStorage.getItem(LITE) === '1';
+} catch {
+  // Storage diblokir: mulai dengan efek penuh.
+}
+stage.quality.lite = lite.checked;
+lite.addEventListener('change', () => {
+  stage.quality.lite = lite.checked;
+  try {
+    localStorage.setItem(LITE, lite.checked ? '1' : '0');
+  } catch {
+    // Pilihannya tetap berlaku sampai halaman ditutup.
+  }
+});
+
 function pause() {
   if (mode !== 'play') return;
   mode = 'paused';
@@ -434,7 +451,7 @@ function frame(now: number) {
   mood.faint += (Math.max(0, 1 - p.hp / (tuning.player.hp * 0.35)) - mood.faint) * settle;
   mood.focus += ((world.slow > 0 ? 1 : 0) - mood.focus) * (1 - Math.exp(-dt * 18));
   if (b.state !== 'dead') fx.embers(b.x, 1.9, b.z, animDt, b.enraged ? 34 : 9);
-  const fast = p.state === 'attack' || p.state === 'roll' || p.state === 'backstep' || b.state === 'windup' || b.state === 'air' || b.state === 'active';
+  const fast = [p.state === 'attack' || p.state === 'roll' || p.state === 'backstep' || p.state === 'hurt', b.state === 'air' || b.state === 'active'];
   post.render(now / 1000, frozen ? 0 : dt, mood, fast, !calm.matches);
   requestAnimationFrame(frame);
 }
