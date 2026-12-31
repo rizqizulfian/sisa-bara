@@ -39,10 +39,10 @@ const CUTS = {
   }),
   up: make(FOREHAND, {
     line: [-0.32, 1], arm: [-50, 62], blade: [-52, 92], reach: [0.4, 0.5],
-    wind: { twist: -0.45, lean: 0.3, drop: 0.2 }, hit: { twist: 0.25, lean: -0.08, drop: 0.02 },
+    wind: { twist: -0.45, lean: 0.3, drop: 0.2, off: [0.44, 0.16, 0.04], face: [0.95, 0, 0.2] }, hit: { twist: 0.25, lean: -0.08, drop: 0.02 },
   }),
   thrust: make(FOREHAND, {
-    line: [0, 0], from: [-0.2, -0.24, -0.22], to: [0.1, -0.03, 0.53],
+    line: [0, 0], from: [-0.12, -0.16, -0.24], to: [0.04, -0.03, 0.53],
     wind: { twist: -0.62, lean: -0.02, drop: 0.15, push: -0.12 }, hit: { twist: 0.42, lean: 0.36, drop: 0.18, push: 0.16 },
   }),
   turnLeft: make(FOREHAND, { line: [1, -0.06], spin: 1, wind: { drop: 0.15 }, hit: { drop: 0.18 } }),
