@@ -3,6 +3,7 @@ import { TUNING } from './sim/tuning.ts';
 import { createWorld, step, invulnerable, attackShape } from './sim/world.ts';
 import type { GameEvent, MoveName, Tuning, World } from './sim/types.ts';
 import { createStage } from './render/scene.ts';
+import { createPost } from './render/post.ts';
 import { createWarden } from './render/warden.ts';
 import { createHero } from './render/hero.js';
 import { CUTS } from './render/hero-attacks.js';
@@ -52,7 +53,8 @@ for (const [group, key] of SLIDERS) {
   if (Number.isFinite(value)) knobs(tuning, group)[key] = value;
 }
 
-const { renderer, scene, camera, update: updateStage, adapt } = createStage(canvas, tuning.arena.radius);
+const stage = createStage(canvas, tuning.arena.radius);
+const { scene, camera, update: updateStage, adapt } = stage;
 const hero = createHero();
 const warden = createWarden();
 scene.add(hero.root, warden.root);
@@ -64,8 +66,10 @@ const bladeTip = new THREE.Vector3();
 // Sentakan kamera searah pukulan, dan miring sedikit searah dodge.
 const nudge = new THREE.Vector3();
 let tilt = 0;
-// Siapkan semua shader di awal, bukan di tengah pertarungan.
-renderer.compile(scene, camera);
+const heart = new THREE.Vector3();
+const post = createPost({ ...stage, bodies: [hero.root, warden.root], heart });
+post.compile();
+const mood = { heat: 0, faint: 0, focus: 0 };
 const audio = createAudio();
 const music = createMusic();
 const input = createInput(canvas);
@@ -427,13 +431,19 @@ function frame(now: number) {
   const show = $<HTMLInputElement>('show-hitbox').checked && (b.state === 'windup' || b.state === 'air' || b.state === 'active');
   telegraph(show ? attackShape(world) : null, b.state === 'windup' ? b.time / b.windup : 1);
 
-  canvas.classList.toggle('slow', world.slow > 0);
   updateStage(now / 1000);
   fx.update(animDt);
   updateCamera(controls.turn, dt);
   updateHud();
   updateMarker();
-  renderer.render(scene, camera);
+  heart.set(b.x + Math.sin(b.facing) * 0.5, 1.9, b.z + Math.cos(b.facing) * 0.5);
+  const settle = 1 - Math.exp(-dt * 5);
+  mood.heat += ((b.enraged && b.state !== 'dead' ? 1 : 0) - mood.heat) * settle;
+  mood.faint += (Math.max(0, 1 - p.hp / (tuning.player.hp * 0.35)) - mood.faint) * settle;
+  mood.focus += ((world.slow > 0 ? 1 : 0) - mood.focus) * (1 - Math.exp(-dt * 18));
+  if (b.state !== 'dead') fx.embers(b.x, 1.9, b.z, animDt, b.enraged ? 34 : 9);
+  const fast = p.state === 'attack' || p.state === 'roll' || p.state === 'backstep' || b.state === 'windup' || b.state === 'air' || b.state === 'active';
+  post.render(now / 1000, frozen ? 0 : dt, mood, fast, !calm.matches);
   requestAnimationFrame(frame);
 }
 

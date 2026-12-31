@@ -2,6 +2,7 @@
 // tanduknya patah, dan pedang para pengembara sebelummu masih tertancap di
 // punggungnya. Arah: +z = depan, -x = tangan kanan, +x = tangan kiri.
 import * as THREE from 'three';
+import { translucent } from './light.ts';
 import type { GlowFactory } from './warden-fx.ts';
 
 type Triple = [x: number, y: number, z: number];
@@ -19,12 +20,12 @@ export function createPalette() {
     plate: paint(0x928b84, 0.55, { metalness: 0.4, emissive: 0x1a1613, flatShading: true }),
     soot: paint(0x2a2529, 0.85, { emissive: 0x0b0809 }),
     bronze: paint(0xa47a48, 0.4, { metalness: 0.6, emissive: 0x1c1005 }),
-    ash: paint(0xc9c3b6, 0.75, { emissive: 0x211f1c, flatShading: true }),
-    horn: paint(0x8d8272, 0.65, { emissive: 0x15100c }),
+    ash: translucent(paint(0xc9c3b6, 0.75, { emissive: 0x211f1c, flatShading: true }), 0xa8502c, 0.22),
+    horn: translucent(paint(0x8d8272, 0.65, { emissive: 0x15100c }), 0xb0581e, 0.25),
     leather: paint(0x3d2b22, 0.8),
     wood: paint(0x3a2a20, 0.8),
-    cape: paint(0x4a1c1e, 0.95, { side: THREE.DoubleSide, emissive: 0x170506 }),
-    tabard: paint(0x5c2320, 0.9, { side: THREE.DoubleSide, emissive: 0x1a0605 }),
+    cape: translucent(paint(0x4a1c1e, 0.95, { side: THREE.DoubleSide, emissive: 0x170506 }), 0xb02a1c, 0.2),
+    tabard: translucent(paint(0x5c2320, 0.9, { side: THREE.DoubleSide, emissive: 0x1a0605 }), 0xc0321c, 0.2),
     hollow: new THREE.MeshBasicMaterial({ color: 0x0a0506 }),
     // Bara di retakan zirah dan jantung tungku; warnanya diatur tiap frame.
     ember: paint(0x5a1c08, 0.5, { emissive: 0xff5a14, emissiveIntensity: 1 }),

@@ -2,6 +2,7 @@
 // Arah: +z = depan, -x = tangan kanan (pedang), +x = tangan kiri (perisai).
 import * as THREE from 'three';
 import { lerp } from './hero-math.js';
+import { translucent } from './light.ts';
 
 const paint = (color, roughness = 0.75, extra = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, ...extra });
@@ -44,9 +45,9 @@ export function palette() {
     cloth: worn(paint(0x2b2d33, 0.95, { side: THREE.DoubleSide, emissive: 0x07080a })),
     leather: worn(paint(0x46331f, 0.75)),
     leatherDark: worn(paint(0x261b14, 0.8)),
-    mantle: worn(paint(0x5a2627, 0.95, { side: THREE.DoubleSide, emissive: 0x0e0404, flatShading: true })),
-    scarf: paint(0x6b2219, 0.9, { side: THREE.DoubleSide, emissive: 0x1a0503 }),
-    cape: paint(0x64282a, 0.95, { side: THREE.DoubleSide, emissive: 0x1c0708 }),
+    mantle: translucent(worn(paint(0x5a2627, 0.95, { side: THREE.DoubleSide, emissive: 0x0e0404, flatShading: true })), 0xb0301e, 0.14),
+    scarf: translucent(paint(0x6b2219, 0.9, { side: THREE.DoubleSide, emissive: 0x1a0503 }), 0xc03018, 0.2),
+    cape: translucent(paint(0x64282a, 0.95, { side: THREE.DoubleSide, emissive: 0x1c0708 }), 0xb83020, 0.2),
     field: worn(paint(0x23262d, 0.7, { metalness: 0.25 })),
     emblem: worn(paint(0x8a4526, 0.75, { emissive: 0x1c0702 })),
     blade: paint(0xaeb5c2, 0.28, { metalness: 0.75, emissive: 0x10151e }),

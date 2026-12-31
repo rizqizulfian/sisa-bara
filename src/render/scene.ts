@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { batchStatic } from './batch.ts';
+import { softenShadows } from './light.ts';
 import { clamp01, createSky, fbm, gray, lerp, mix, noise, surface, texture } from './surfaces.ts';
 
 // Balai Lonceng Tenggelam: pelataran karam dengan lonceng raksasa yang jatuh.
 export function createStage(canvas: HTMLCanvasElement, radius: number) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  softenShadows();
+  // Tepi sudah dihaluskan di jalur HDR (post.ts), kanvasnya sendiri ga perlu.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   let ratio = Math.min(devicePixelRatio, 1.3);
   renderer.setPixelRatio(ratio);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.2;
 
   const scene = new THREE.Scene();
   const sky = 0x3c657f;
@@ -129,14 +130,39 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   const waves = texture(slope, false);
   waves.repeat.set(11, 11);
 
-  // Lapisan air di atas segalanya yang di bawah nol (termasuk pantulan).
-  const water = new THREE.Mesh(new THREE.CircleGeometry(90, 96), new THREE.MeshStandardMaterial({
+  // Lapisan air di atas segalanya yang di bawah nol. Pantulannya digambar post.ts.
+  const reflection = { map: { value: null as THREE.Texture | null }, matrix: { value: new THREE.Matrix4() } };
+  const waterMaterial = new THREE.MeshStandardMaterial({
     color: 0x173346, roughness: 0.24, metalness: 0, transparent: true, opacity: 0.58, depthWrite: false,
-    normalMap: waves, normalScale: new THREE.Vector2(0.13, 0.13),
-  }));
+    normalMap: waves, normalScale: new THREE.Vector2(0.13, 0.13), envMapIntensity: 0.25,
+  });
+  waterMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.mirrorMap = reflection.map;
+    shader.uniforms.mirrorMatrix = reflection.matrix;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat4 mirrorMatrix;\nvarying vec4 vMirror;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvMirror = mirrorMatrix * modelMatrix * vec4(transformed, 1.0);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D mirrorMap;\nvarying vec4 vMirror;')
+      .replace('#include <opaque_fragment>', `
+        vec3 ripple = normal - nonPerturbedNormal;
+        vec2 mirrorAt = vMirror.xy / vMirror.w + ripple.xy * vec2(0.22, 0.4);
+        vec3 mirrored = min(texture2D(mirrorMap, mirrorAt).rgb, vec3(6.0));
+        // Makin mendatar arah pandang, makin seperti cermin.
+        float grazing = 1.0 - saturate(dot(geometryViewDir, normal));
+        float shine = 0.1 + 0.8 * pow(grazing, 3.0);
+        float cover = shine + diffuseColor.a * (1.0 - shine);
+        outgoingLight = (outgoingLight * diffuseColor.a * (1.0 - shine) + mirrored * shine) / cover;
+        diffuseColor.a = cover;
+        #include <opaque_fragment>`);
+  };
+  const water = new THREE.Mesh(new THREE.CircleGeometry(90, 96), waterMaterial);
   water.rotation.x = -Math.PI / 2;
-  water.position.y = 0.025;
-  scene.add(water);
+  // Semua yang menempel di permukaan air; ga ikut terpantul.
+  const surfaceLayer = new THREE.Group();
+  surfaceLayer.position.y = 0.025;
+  surfaceLayer.add(water);
+  scene.add(surfaceLayer);
 
   // Bibir arena: batu-batu rendah yang patah.
   for (let i = 0; i < 64; i++) {
@@ -208,9 +234,9 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
       }));
       mesh.rotation.order = 'YXZ';
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(x, 0.04, z);
+      mesh.position.set(x, 0.015, z);
       mesh.renderOrder = 1; // di atas air
-      scene.add(mesh);
+      surfaceLayer.add(mesh);
       return mesh;
     });
     lanterns.push({ lamp, streak, x, z, seed: i * 1.7 });
@@ -219,12 +245,6 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   decor.traverse((o) => (o.castShadow = false));
   batchStatic(decor, lanterns.map(({ lamp }) => lamp));
   scene.add(decor);
-
-  // Pantulan murah: salinan dekorasi yang dibalik ke bawah air.
-  const mirror = decor.clone(true);
-  mirror.scale.y = -1;
-  mirror.traverse((o) => (o.castShadow = false));
-  scene.add(mirror);
 
   // Riak air.
   const ripples: { o: THREE.Mesh; m: THREE.MeshBasicMaterial; offset: number }[] = [];
@@ -235,8 +255,8 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
     o.rotation.x = -Math.PI / 2;
     const r = Math.sqrt(rand()) * (radius + 8);
     const a = rand() * Math.PI * 2;
-    o.position.set(Math.sin(a) * r, 0.035, Math.cos(a) * r);
-    scene.add(o);
+    o.position.set(Math.sin(a) * r, 0.01, Math.cos(a) * r);
+    surfaceLayer.add(o);
     ripples.push({ o, m, offset: rand() });
   }
 
@@ -245,7 +265,7 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   for (let i = 0; i < 500; i++) positions.set([(rand() - 0.5) * 46, rand() * 6, (rand() - 0.5) * 46], i * 3);
   const mistGeo = new THREE.BufferGeometry();
   mistGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  scene.add(new THREE.Points(mistGeo, new THREE.PointsMaterial({ color: 0xcfe8f5, size: 0.05, transparent: true, opacity: 0.55 })));
+  scene.add(new THREE.Points(mistGeo, new THREE.PointsMaterial({ color: 0xcfe8f5, size: 0.09, map: soft, transparent: true, opacity: 0.6, depthWrite: false })));
 
   // Gumpalan kabut rendah di luar arena.
   const cloud = texture((u, v) => gray(clamp01((fbm(u, v, 4) - 0.42) * 3)), false);
@@ -257,7 +277,7 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
     }));
     veil.rotation.x = -Math.PI / 2;
     veil.position.y = y;
-    scene.add(veil);
+    surfaceLayer.add(veil);
     return alpha;
   });
 
@@ -301,33 +321,46 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   addEventListener('resize', resize);
   resize();
 
-  // Kalau fps tetap kurang, resolusi diturunkan bertahap. Kalau ternyata ga
-  // menolong (misalnya layar memang dibatasi 30 fps), kembalikan dan berhenti.
+  // Kalau fps kurang: resolusi dikurangi sedikit, lalu efek berat dimatikan, lalu resolusi lagi.
+  // Langkah yang ternyata ga menolong (misalnya layar dibatasi 30 fps) dibatalkan.
+  const quality = { lite: false };
   let frames = 0;
   let spent = 0;
   let slow = 0;
-  let before: { average: number; ratio: number } | null = null;
+  let trial: { average: number; undo: () => void } | null = null;
   let settled = false;
+  function setRatio(next: number) {
+    ratio = next;
+    renderer.setPixelRatio(ratio);
+  }
   function adapt(seconds: number) {
     if (settled || seconds > 0.1) return;
     spent += seconds;
     if (++frames < 60) return;
     const average = spent / frames;
     frames = spent = 0;
-    if (before && average > before.average * 0.95) {
-      ratio = before.ratio;
-      renderer.setPixelRatio(ratio);
+    if (trial && average > trial.average * 0.95) {
+      trial.undo();
       settled = true;
       return;
     }
-    before = null;
+    trial = null;
     slow = average > 1 / 55 ? slow + 1 : 0;
-    if (slow < 2 || ratio <= 0.8) return;
-    before = { average, ratio };
-    ratio = Math.max(0.8, ratio - 0.15);
-    renderer.setPixelRatio(ratio);
+    if (slow < 2) return;
+    if (ratio > 1) {
+      const before = ratio;
+      trial = { average, undo: () => setRatio(before) };
+      setRatio(1);
+    } else if (!quality.lite) {
+      trial = { average, undo: () => (quality.lite = false) };
+      quality.lite = true;
+    } else if (ratio > 0.8) {
+      const before = ratio;
+      trial = { average, undo: () => setRatio(before) };
+      setRatio(Math.max(0.8, ratio - 0.1));
+    }
     slow = 1;
   }
 
-  return { renderer, scene, camera, update, adapt };
+  return { renderer, scene, camera, moon, surface: surfaceLayer, reflection, lamps: lanterns.map(({ lamp }) => lamp), quality, update, adapt };
 }

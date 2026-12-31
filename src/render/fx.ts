@@ -1,15 +1,13 @@
 import * as THREE from 'three';
 import type { HitShape } from '../sim/types.ts';
 import { isMesh } from './batch.ts';
+import { createParticles } from './particles.ts';
 
 type Animate = (k: number, dt: number) => void;
 
 export function createEffects(scene: THREE.Scene) {
   const live: { object: THREE.Object3D; life: number; age: number; update: Animate }[] = [];
-  // Geometri dipakai bareng; yang dibuang per efek cuma materialnya.
-  const dustGeo = new THREE.SphereGeometry(0.09, 6, 4);
-  // Percikan: jarum runcing di kedua ujung, memanjang di sumbu z.
-  const sparkGeo = new THREE.OctahedronGeometry(1).scale(0.017, 0.017, 0.2);
+  const particles = createParticles(scene);
   const ringGeo = new THREE.RingGeometry(0.86, 1, 64);
   // Bilah cahaya memanjang di sumbu x, runcing di kedua ujung.
   const cutGeo = new THREE.OctahedronGeometry(1).scale(0.75, 0.045, 0.045);
@@ -18,7 +16,7 @@ export function createEffects(scene: THREE.Scene) {
   // Bahan contoh yang ga pernah dibuang: menahan shadernya tetap siap, jadi efek
   // pertama (dan tiap efek setelah jeda) ga bikin game tersendat.
   for (const side of [THREE.FrontSide, THREE.DoubleSide]) {
-    const sample = new THREE.Mesh(dustGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side }));
+    const sample = new THREE.Mesh(cutGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side }));
     sample.visible = false;
     scene.add(sample);
   }
@@ -28,35 +26,41 @@ export function createEffects(scene: THREE.Scene) {
     live.push({ object, life, age: 0, update });
   }
 
-  function dust(x: number, z: number, amount: number, spread = 1.6) {
+  const tone = new THREE.Color();
+  const at = new THREE.Vector3();
+  const velocity = new THREE.Vector3();
+  const spread = (range: number) => (Math.random() - 0.5) * range;
+
+  /** Hantaman di pelataran basah: kabut debu, tetes air yang muncrat, dan serpih bara. */
+  function dust(x: number, z: number, amount: number, reach = 1.6) {
     for (let i = 0; i < amount; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0x9d9486, transparent: true, depthWrite: false });
-      const puff = new THREE.Mesh(dustGeo, mat);
-      puff.position.set(x + (Math.random() - 0.5) * 0.4, 0.1, z + (Math.random() - 0.5) * 0.4);
       const a = Math.random() * Math.PI * 2;
-      const speed = Math.random() * spread;
-      add(puff, 0.3 + Math.random() * 0.25, (k, dt) => {
-        puff.position.x += Math.sin(a) * speed * dt;
-        puff.position.z += Math.cos(a) * speed * dt;
-        puff.position.y += dt * 0.6;
-        puff.scale.setScalar(1 + k * 1.8);
-        mat.opacity = 0.5 * (1 - k);
-      });
+      const speed = Math.random() * reach;
+      at.set(x + spread(0.4), 0.15, z + spread(0.4));
+      velocity.set(Math.sin(a) * speed * 1.6, 0.4 + Math.random() * 0.8, Math.cos(a) * speed * 1.6);
+      particles.emit({ at, velocity, life: 0.6 + Math.random() * 0.6, size: 0.22, grow: 3.2, drag: 2.6, alpha: 0.2, color: tone.set(0x8fa3ad) });
+      velocity.set(Math.sin(a) * (1 + speed), 2.5 + Math.random() * 4.5, Math.cos(a) * (1 + speed));
+      particles.emit({ at, velocity, life: 0.5 + Math.random() * 0.5, size: 0.022, stretch: 0.5, gravity: 13, alpha: 0.75, glow: 0.5, color: tone.set(0xbfe2f0) });
+      if (i % 3) continue;
+      velocity.set(Math.sin(a) * speed, 1 + Math.random() * 3, Math.cos(a) * speed);
+      particles.emit({ at, velocity, life: 0.8 + Math.random() * 1.2, size: 0.03, gravity: 1.2, drag: 1.4, sway: 0.15, glow: 1, color: tone.set(0xff7a2a).multiplyScalar(4) });
     }
   }
 
   function sparks(x: number, y: number, z: number, color: number, amount: number) {
     for (let i = 0; i < amount; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true });
-      const spark = new THREE.Mesh(sparkGeo, mat);
-      spark.position.set(x, y, z);
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).normalize().multiplyScalar(4 + Math.random() * 6);
-      spark.lookAt(spark.position.clone().add(v));
-      add(spark, 0.22 + Math.random() * 0.2, (k, dt) => {
-        v.y -= 14 * dt;
-        spark.position.addScaledVector(v, dt);
-        mat.opacity = 1 - k;
-      });
+      velocity.set(spread(1), Math.random() - 0.2, spread(1)).normalize().multiplyScalar(4 + Math.random() * 6);
+      particles.emit({ at: at.set(x, y, z), velocity, life: 0.22 + Math.random() * 0.2, size: 0.028, stretch: 0.9, gravity: 14, glow: 1, color: tone.set(color).multiplyScalar(2.5) });
+    }
+  }
+
+  /** Bara kecil yang terus naik dari badan boss. */
+  let emberClock = 0;
+  function embers(x: number, y: number, z: number, dt: number, rate: number) {
+    emberClock += dt * rate;
+    for (; emberClock >= 1; emberClock--) {
+      velocity.set(spread(0.5), 0.5 + Math.random() * 0.9, spread(0.5));
+      particles.emit({ at: at.set(x + spread(1.6), y + spread(1.8), z + spread(1.6)), velocity, life: 1.4 + Math.random() * 1.8, size: 0.018 + Math.random() * 0.018, sway: 0.22, glow: 1, color: tone.set(0xff6a20).multiplyScalar(3.5) });
     }
   }
 
@@ -91,21 +95,8 @@ export function createEffects(scene: THREE.Scene) {
   // Percikan yang menyembur ke satu arah, bukan ke segala penjuru.
   function spray(x: number, y: number, z: number, dir: THREE.Vector3Like, color: number, amount: number, power = 1) {
     for (let i = 0; i < amount; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-      const spark = new THREE.Mesh(sparkGeo, mat);
-      spark.position.set(x, y, z);
-      const v = new THREE.Vector3(dir.x, dir.y, dir.z)
-        .addScaledVector(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.4, Math.random() - 0.5), 0.75)
-        .normalize()
-        .multiplyScalar((5 + Math.random() * 9) * power);
-      spark.lookAt(spark.position.clone().add(v));
-      const length = 0.8 + Math.random() * power;
-      add(spark, 0.18 + Math.random() * 0.22, (k, dt) => {
-        v.y -= 12 * dt;
-        spark.position.addScaledVector(v, dt);
-        spark.scale.set(1 - k * 0.7, 1 - k * 0.7, length * (1 - k * 0.5));
-        mat.opacity = 1 - k * k;
-      });
+      velocity.set(dir.x + spread(0.75), dir.y + spread(0.75) + 0.08, dir.z + spread(0.75)).normalize().multiplyScalar((5 + Math.random() * 9) * power);
+      particles.emit({ at: at.set(x, y, z), velocity, life: 0.22 + Math.random() * 0.3, size: 0.022 + Math.random() * 0.014, stretch: 0.8, gravity: 12, drag: 2, glow: 1, color: tone.set(color).multiplyScalar(3) });
     }
   }
 
@@ -143,22 +134,18 @@ export function createEffects(scene: THREE.Scene) {
   // Debu yang tertinggal ke belakang saat kaki menolak.
   function kick(x: number, z: number, dirX: number, dirZ: number, amount: number) {
     for (let i = 0; i < amount; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xb5ab9a, transparent: true, depthWrite: false });
-      const puff = new THREE.Mesh(dustGeo, mat);
-      puff.position.set(x + (Math.random() - 0.5) * 0.4, 0.1, z + (Math.random() - 0.5) * 0.4);
       const speed = 1 + Math.random() * 4;
-      const spread = (Math.random() - 0.5) * 1.8;
-      add(puff, 0.3 + Math.random() * 0.3, (k, dt) => {
-        puff.position.x += (-dirX * speed - dirZ * spread) * dt * (1 - k);
-        puff.position.z += (-dirZ * speed + dirX * spread) * dt * (1 - k);
-        puff.position.y += dt * 0.7;
-        puff.scale.setScalar(1 + k * 2.4);
-        mat.opacity = 0.38 * (1 - k);
-      });
+      const aside = spread(1.8);
+      at.set(x + spread(0.4), 0.12, z + spread(0.4));
+      velocity.set(-dirX * speed - dirZ * aside, 0.7, -dirZ * speed + dirX * aside);
+      particles.emit({ at, velocity, life: 0.4 + Math.random() * 0.4, size: 0.14, grow: 3, drag: 2.5, alpha: 0.18, color: tone.set(0x9fb2bb) });
+      velocity.y = 1.5 + Math.random() * 2.5;
+      particles.emit({ at, velocity, life: 0.35 + Math.random() * 0.3, size: 0.018, stretch: 0.5, gravity: 12, alpha: 0.7, glow: 0.5, color: tone.set(0xbfe2f0) });
     }
   }
 
   function update(dt: number) {
+    particles.update(dt);
     for (let i = live.length - 1; i >= 0; i--) {
       const item = live[i];
       item.age += dt;
@@ -171,7 +158,7 @@ export function createEffects(scene: THREE.Scene) {
     }
   }
 
-  return { dust, sparks, ghost, ring, spray, cut, streaks, kick, update };
+  return { dust, sparks, embers, ghost, ring, spray, cut, streaks, kick, update };
 }
 
 // Garis bantu area serangan boss (bisa dimatikan di panel tuning).
