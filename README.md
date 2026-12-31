@@ -1,0 +1,46 @@
+# Sisa Bara
+
+MVP game soulslike 3D di browser. Satu arena, satu boss (Penjaga Abu), fokusnya
+di dodge roll yang enak dipakai. Semua karakter, suara, dan arena dibuat dari
+kode, ga ada aset pihak ketiga selain Three.js (MIT, di `vendor/three`).
+
+## Main
+
+    npm start
+
+Buka http://127.0.0.1:5173. Ga perlu `npm install`.
+
+| Tombol | Aksi |
+| --- | --- |
+| WASD | gerak |
+| Space / klik kanan | roll (tanpa arah = backstep) |
+| J / klik kiri | serang |
+| Shift | lari |
+| Q / Tab | lock-on |
+| T | panel tuning roll |
+| Esc | jeda |
+| R | ulang |
+
+Gamepad juga bisa: B roll, RB serang, R3 lock-on.
+
+## Apa yang bikin roll-nya enak
+
+- Cepat di awal, pelan di akhir (`ease`).
+- I-frame jelas, ditandai bayangan badan.
+- Tombol yang kepencet kecepetan tetap diingat (input buffer).
+- Recovery bisa dibatalkan ke roll atau serangan.
+- Roll pas senjata mau kena = SEMPURNA: waktu melambat, stamina balik.
+- Kena setelah roll = dikasih tahu "KECEPETAN" atau "TELAT".
+
+Semua angkanya ada di `src/sim/tuning.js`, dan bisa digeser langsung lewat
+panel `T` selagi main.
+
+## Struktur
+
+- `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
+- `src/render/` arena, karakter, efek
+- `src/main.js` loop, kamera, HUD
+
+## Cek
+
+Tiap push, GitHub Actions menjalankan cek sintaks dan `npm test`.

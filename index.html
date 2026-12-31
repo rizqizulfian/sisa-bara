@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sisa Bara</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+</head>
+<body>
+  <canvas id="game" aria-label="Arena Sisa Bara"></canvas>
+  <div id="flash"></div>
+
+  <div id="hud" hidden>
+    <div class="vitals">
+      <div class="bar hp"><i id="hp-lag"></i><b id="hp"></b></div>
+      <div class="bar stamina"><b id="stamina"></b></div>
+    </div>
+    <div class="boss">
+      <span>Penjaga Abu</span>
+      <div class="bar"><i id="boss-lag"></i><b id="boss-hp"></b></div>
+    </div>
+    <div id="call" role="status"></div>
+  </div>
+
+  <section id="overlay">
+    <h1 id="title">Sisa Bara</h1>
+    <p id="subtitle">Roll di saat yang tepat, atau padam.</p>
+    <dl id="controls">
+      <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>gerak</dd></div>
+      <div><dt><kbd>Space</kbd> / klik kanan</dt><dd>roll (diam = backstep)</dd></div>
+      <div><dt><kbd>J</kbd> / klik kiri</dt><dd>serang</dd></div>
+      <div><dt><kbd>Shift</kbd></dt><dd>lari</dd></div>
+      <div><dt><kbd>Q</kbd></dt><dd>lock-on</dd></div>
+      <div><dt><kbd>T</kbd></dt><dd>panel tuning roll</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>jeda</dd></div>
+    </dl>
+    <button id="start" type="button">Mulai</button>
+  </section>
+
+  <aside id="panel" hidden>
+    <header><h2>Tuning roll</h2><button id="reset" type="button">Reset</button></header>
+    <div id="timeline" aria-hidden="true"><i id="iframes"></i><b id="playhead"></b></div>
+    <p class="legend">hijau = i-frame (kebal)</p>
+    <div id="sliders"></div>
+    <label class="check"><input type="checkbox" id="show-hitbox"> tampilkan area serangan boss</label>
+  </aside>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

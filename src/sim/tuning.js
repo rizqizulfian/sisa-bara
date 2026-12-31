@@ -1,0 +1,75 @@
+// Semua angka yang menentukan rasa permainan. Waktu dalam detik, jarak dalam meter.
+export const TUNING = {
+  player: {
+    hp: 100,
+    stamina: 100,
+    staminaRegen: 45,
+    staminaDelay: 0.55,
+    runSpeed: 4.8,
+    sprintSpeed: 7.2,
+    sprintCost: 12,
+    radius: 0.45,
+  },
+  roll: {
+    cost: 22,
+    duration: 0.62,
+    distance: 4.4,
+    ease: 2.4, // makin besar: meledak di awal, pelan di akhir
+    iframeStart: 0.03,
+    iframeEnd: 0.4,
+    cancelAttack: 0.44,
+    cancelRoll: 0.47,
+    cancelMove: 0.52,
+  },
+  backstep: {
+    cost: 14,
+    duration: 0.44,
+    distance: 2.1,
+    ease: 2.2,
+    iframeStart: 0.02,
+    iframeEnd: 0.22,
+    cancelAttack: 0.3,
+    cancelRoll: 0.34,
+    cancelMove: 0.36,
+  },
+  attack: {
+    cost: 16,
+    duration: 0.56,
+    activeStart: 0.18,
+    activeEnd: 0.3,
+    cancelRoll: 0.32,
+    cancelAttack: 0.36,
+    range: 2.3,
+    arc: 110,
+    damage: 16,
+    lunge: 0.9,
+  },
+  rollAttack: { damage: 24, lunge: 2.0 },
+  feel: {
+    buffer: 0.25, // tombol yang dipencet kecepetan tetap diingat selama ini
+    perfectWindow: 0.24,
+    perfectSlow: 0.5,
+    perfectScale: 0.32,
+    hitStop: 0.075,
+    hurtStop: 0.11,
+  },
+  boss: {
+    hp: 520,
+    radius: 0.95,
+    speed: 3.0,
+    poise: 90,
+    staggerTime: 2.0,
+    staggerBonus: 1.6,
+  },
+  arena: { radius: 14 },
+};
+
+// windup = telegraf, active = saat kena, recovery = celah buat menyerang balik.
+export const BOSS_ATTACKS = {
+  sweep: { windup: 0.75, active: 0.16, recovery: 0.75, damage: 28, shape: 'arc', range: 3.6, arc: 200 },
+  slam: { windup: 1.3, active: 0.14, recovery: 1.1, damage: 42, shape: 'circle', offset: 2.3, range: 2.1 },
+  combo1: { windup: 0.6, active: 0.14, recovery: 0.12, damage: 20, shape: 'arc', range: 3.4, arc: 150, next: 'combo2' },
+  combo2: { windup: 0.42, active: 0.14, recovery: 0.85, damage: 24, shape: 'arc', range: 3.6, arc: 180 },
+  leap: { windup: 0.6, air: 0.55, active: 0.14, recovery: 1.0, damage: 36, shape: 'circle', offset: 0, range: 3.0 },
+  nova: { windup: 1.15, active: 0.18, recovery: 1.2, damage: 36, shape: 'circle', offset: 0, range: 4.8 },
+};
