@@ -4,6 +4,7 @@ import { createWorld, step, invulnerable, attackShape } from './sim/world.ts';
 import { createStage } from './render/scene.js';
 import { createWarden } from './render/warden.js';
 import { createHero } from './render/hero.js';
+import { CUTS } from './render/hero-attacks.js';
 import { createEffects, createTelegraph, createSwordTrail } from './render/fx.js';
 import { createAudio } from './audio.js';
 import { createMusic } from './music.js';
@@ -115,15 +116,6 @@ function flash(color, strength, duration) {
   el.style.setProperty('--flash', color);
   el.animate([{ opacity: strength }, { opacity: 0 }], { duration, easing: 'ease-out' });
 }
-
-// Arah gerak pedang saat kena: x = kiri si Pengembara, y = atas, z = depan.
-const CUTS = {
-  attack: [1, -0.25, 0.25],
-  attack2: [-1, -0.1, 0.25],
-  attack3: [0, 0, 1],
-  heavy: [0.15, -1, 0.35],
-  rollAttack: [0.4, 1, 0.2],
-};
 
 function cutDirection(move, facing) {
   const [side, up, ahead] = CUTS[move] ?? CUTS.attack;
