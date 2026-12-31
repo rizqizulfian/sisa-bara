@@ -31,7 +31,9 @@ function run(world, seconds, input = {}) {
 
 test('roll covers its distance and ends', () => {
   const world = setup();
-  run(world, 0.8, { dodge: true, move: { x: 1, z: 0 } });
+  run(world, STEP, { dodge: true, move: { x: 1, z: 0 } });
+  run(world, 0.8);
+  assert.equal(world.player.state, 'idle');
   assert.ok(Math.abs(world.player.x - TUNING.roll.distance) < 0.25, `x=${world.player.x}`);
 });
 
