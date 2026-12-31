@@ -1,18 +1,29 @@
 import * as THREE from 'three';
 import { TUNING } from './sim/tuning.ts';
 import { createWorld, step, invulnerable, attackShape } from './sim/world.ts';
-import { createStage } from './render/scene.js';
-import { createWarden } from './render/warden.js';
+import type { GameEvent, Tuning, World } from './sim/types.ts';
+import { createStage } from './render/scene.ts';
+import { createWarden } from './render/warden.ts';
 import { createHero } from './render/hero.js';
 import { cutDirection } from './render/hero-attacks.js';
-import { createEffects, createTelegraph, createSwordTrail } from './render/fx.js';
-import { createAudio } from './audio.js';
-import { createMusic } from './music.js';
-import { createInput } from './input.js';
+import { createEffects, createTelegraph, createSwordTrail } from './render/fx.ts';
+import { createAudio } from './audio.ts';
+import { createMusic } from './music.ts';
+import type { GameMode } from './music.ts';
+import { createInput } from './input.ts';
+
+declare global {
+  interface Window {
+    /** Pegangan buat mengintip dunia dari konsol dan skrip uji. */
+    game: { readonly world: World; start: () => void };
+  }
+}
 
 const STEP = 1 / 120;
 const STORAGE = 'sisa-bara.tuning.v1';
-const SLIDERS = [
+type Group = 'roll' | 'feel';
+type Slider = { [G in Group]: [group: G, key: keyof Tuning[G], label: string, min: number, max: number, step: number] }[Group];
+const SLIDERS: Slider[] = [
   ['roll', 'duration', 'durasi (s)', 0.35, 1, 0.01],
   ['roll', 'distance', 'jarak (m)', 2, 7, 0.1],
   ['roll', 'ease', 'ledakan awal', 1, 4, 0.1],
@@ -25,18 +36,20 @@ const SLIDERS = [
   ['feel', 'perfectWindow', 'jendela sempurna (s)', 0.05, 0.4, 0.01],
 ];
 
-const $ = (id) => document.getElementById(id);
-const canvas = $('game');
+// Semua id di sini ada di index.html.
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('game');
 const tuning = structuredClone(TUNING);
-let saved = {};
+const knobs = (source: Tuning, group: Group): Record<string, number> => source[group];
+let saved: Record<string, number> = {};
 try {
-  saved = JSON.parse(localStorage.getItem(STORAGE)) ?? {};
+  saved = JSON.parse(localStorage.getItem(STORAGE) ?? 'null') ?? {};
 } catch {
   // Simpanan rusak atau storage diblokir: pakai angka bawaan.
 }
 for (const [group, key] of SLIDERS) {
   const value = saved[`${group}.${key}`];
-  if (Number.isFinite(value)) tuning[group][key] = value;
+  if (Number.isFinite(value)) knobs(tuning, group)[key] = value;
 }
 
 const { renderer, scene, camera, update: updateStage, adapt } = createStage(canvas, tuning.arena.radius);
@@ -58,7 +71,7 @@ const music = createMusic();
 const input = createInput(canvas);
 
 let world = createWorld(tuning);
-let mode = 'title';
+let mode: GameMode = 'title';
 let lock = true;
 let camYaw = Math.PI;
 let shake = 0;
@@ -68,7 +81,7 @@ let endTimer = 0;
 const camPos = new THREE.Vector3(0, 4, 13);
 const camLook = new THREE.Vector3(0, 1, 0);
 
-function showOverlay(state, title, subtitle, button) {
+function showOverlay(state: 'paused' | 'lost' | 'won', title: string, subtitle: string, button: string) {
   const overlay = $('overlay');
   overlay.hidden = false;
   overlay.className = state;
@@ -98,7 +111,7 @@ function reset() {
 
 $('start').addEventListener('click', start);
 
-function call(text, color) {
+function call(text: string, color: string) {
   const el = $('call');
   el.textContent = text;
   el.style.color = color;
@@ -110,7 +123,7 @@ function call(text, color) {
 }
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-function flash(color, strength, duration) {
+function flash(color: string, strength: number, duration: number) {
   if (calm.matches) return;
   const el = $('flash');
   el.style.setProperty('--flash', color);
@@ -118,7 +131,7 @@ function flash(color, strength, duration) {
 }
 
 /** Penunjuk di layar: dari sisi mana serangannya datang. */
-function showSource(x, z, color) {
+function showSource(x: number, z: number, color: string) {
   const { player: p } = world;
   const bearing = Math.atan2(x - p.x, z - p.z) - camYaw;
   const el = $('from');
@@ -138,7 +151,7 @@ function struckFrom() {
   return { origin, x: (p.x - origin.x) / length, z: (p.z - origin.z) / length };
 }
 
-function react(event) {
+function react(event: GameEvent) {
   const { player: p, boss: b } = world;
   // Windup slam diacak dan lebih cepat saat enrage, jadi durasinya ikut dikirim.
   audio.play(event.type, event.type === 'windup' ? { ...event, windup: b.windup / (b.enraged ? 1.15 : 1) } : event);
@@ -162,9 +175,9 @@ function react(event) {
   } else if (event.type === 'hit') {
     const big = event.move === 'heavy' || event.move === 'attack3';
     const dir = cutDirection(new THREE.Vector3(), p.cut, p.facing);
-    // Titik kena ada di permukaan boss yang menghadap pemain.
-    const x = event.x - Math.sin(p.facing) * 0.75;
-    const z = event.z - Math.cos(p.facing) * 0.75;
+    // Titik kena ada di permukaan boss yang menghadap pemain. Event `hit` selalu membawa posisi.
+    const x = event.x! - Math.sin(p.facing) * 0.75;
+    const z = event.z! - Math.cos(p.facing) * 0.75;
     const y = event.move === 'heavy' ? 1.9 : 1.55;
     fx.cut(x, y, z, dir, 0xfff0c8, big ? 1.9 : 1.2);
     fx.spray(x, y, z, dir, 0xffb04a, big ? 30 : 16, big ? 1.25 : 0.9);
@@ -203,7 +216,7 @@ function react(event) {
     nudge.set(push.x * 0.45, -0.1, push.z * 0.45);
     shake = 0.2;
   } else if (event.type === 'strike') {
-    const shape = attackShape(world);
+    const shape = attackShape(world)!;
     if (b.attack === 'slam' || b.attack === 'leap') {
       fx.dust(shape.x, shape.z, 30, 5);
       fx.ring(shape.x, shape.z, shape.range, 0xffa14a);
@@ -214,7 +227,7 @@ function react(event) {
       shake = 0.3;
     }
   } else if (event.type === 'nostamina') {
-    $('stamina').parentElement.animate([{ outlineColor: '#e0776b', outlineWidth: '3px' }, {}], { duration: 350 });
+    $('stamina').parentElement!.animate([{ outlineColor: '#e0776b', outlineWidth: '3px' }, {}], { duration: 350 });
   } else if (event.type === 'early') call('KECEPETAN', '#e8b15c');
   else if (event.type === 'late') call('TELAT', '#e0776b');
   else if (event.type === 'stagger') call('GOYAH, HAJAR', '#e8c56a');
@@ -236,10 +249,10 @@ function showcase() {
   camera.updateProjectionMatrix();
 }
 
-function updateCamera(turn, dt) {
+function updateCamera(turn: number, dt: number) {
   const { player: p, boss: b } = world;
   if (mode === 'title') {
-    showcase(dt);
+    showcase();
     return;
   }
   const locked = lock && b.state !== 'dead';
@@ -284,7 +297,7 @@ function updateMarker() {
 
 function updateHud() {
   const { player: p, boss: b } = world;
-  const percent = (v, max) => `${(v / max) * 100}%`;
+  const percent = (v: number, max: number) => `${(v / max) * 100}%`;
   $('hp').style.width = $('hp-lag').style.width = percent(p.hp, tuning.player.hp);
   $('stamina').style.width = percent(p.stamina, tuning.player.stamina);
   $('boss-hp').style.width = $('boss-lag').style.width = percent(b.hp, tuning.boss.hp);
@@ -303,10 +316,10 @@ function buildPanel() {
     const row = document.createElement('label');
     const value = document.createElement('output');
     const slider = document.createElement('input');
-    Object.assign(slider, { type: 'range', min, max, step: stepSize, value: tuning[group][key] });
-    value.textContent = tuning[group][key];
+    Object.assign(slider, { type: 'range', min, max, step: stepSize, value: knobs(tuning, group)[key] });
+    value.textContent = String(knobs(tuning, group)[key]);
     slider.addEventListener('input', () => {
-      tuning[group][key] = saved[`${group}.${key}`] = Number(slider.value);
+      knobs(tuning, group)[key] = saved[`${group}.${key}`] = Number(slider.value);
       value.textContent = slider.value;
       try {
         localStorage.setItem(STORAGE, JSON.stringify(saved));
@@ -326,7 +339,7 @@ $('reset').addEventListener('click', () => {
   } catch {
     // Sama seperti di atas.
   }
-  for (const [group, key] of SLIDERS) tuning[group][key] = TUNING[group][key];
+  for (const [group, key] of SLIDERS) knobs(tuning, group)[key] = knobs(TUNING, group)[key];
   buildPanel();
 });
 buildPanel();
@@ -344,7 +357,7 @@ let pendingDodge = false;
 let pendingAttack = false;
 let pendingHeavy = false;
 
-function frame(now) {
+function frame(now: number) {
   adapt((now - last) / 1000);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -403,11 +416,11 @@ function frame(now) {
     fx.ghost(hero.root, world.slow > 0 ? 0x9fd8ff : 0x8fa8c8);
     ghostClock = 0.055;
   }
-  const show = $('show-hitbox').checked && (b.state === 'windup' || b.state === 'air' || b.state === 'active');
+  const show = $<HTMLInputElement>('show-hitbox').checked && (b.state === 'windup' || b.state === 'air' || b.state === 'active');
   telegraph(show ? attackShape(world) : null, b.state === 'windup' ? b.time / b.windup : 1);
 
   canvas.classList.toggle('slow', world.slow > 0);
-  updateStage(now / 1000, animDt);
+  updateStage(now / 1000);
   fx.update(animDt);
   updateCamera(controls.turn, dt);
   updateHud();

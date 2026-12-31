@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { batchStatic } from './batch.js';
-import { clamp01, createSky, fbm, gray, lerp, mix, noise, surface, texture } from './surfaces.js';
+import { batchStatic } from './batch.ts';
+import { clamp01, createSky, fbm, gray, lerp, mix, noise, surface, texture } from './surfaces.ts';
 
 // Balai Lonceng Tenggelam: pelataran karam dengan lonceng raksasa yang jatuh.
-export function createStage(canvas, radius) {
+export function createStage(canvas: HTMLCanvasElement, radius: number) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   let ratio = Math.min(devicePixelRatio, 1.3);
   renderer.setPixelRatio(ratio);
@@ -42,19 +42,19 @@ export function createStage(canvas, radius) {
     return mix(base, [105, 160, 125], moss * 0.8).map((c) => Math.min(255, c));
   });
   // Retakan: garis tipis di mana noise melewati nilai tengah.
-  const crack = (u, v) => clamp01(1 - Math.abs(fbm(u + 0.21, v + 0.47, 3, 4) - 0.5) * 60) * clamp01((fbm(u + 0.7, v + 0.3, 4, 2) - 0.45) * 6);
+  const crack = (u: number, v: number) => clamp01(1 - Math.abs(fbm(u + 0.21, v + 0.47, 3, 4) - 0.5) * 60) * clamp01((fbm(u + 0.7, v + 0.3, 4, 2) - 0.45) * 6);
   const rock = surface(
     (u, v) => fbm(u, v, 8, 6) - crack(u, v) * 0.09 - clamp01((noise(u, v, 40) - 0.8) * 5) * 0.08,
     9,
     (u, v, h) => [0.98 - clamp01((0.52 - h) * 4) * 0.5, 0],
   );
-  const mat = (color, extra) => new THREE.MeshStandardMaterial({ color, flatShading: true, map: grain, ...rock, ...extra });
+  const mat = (color: number, extra?: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ color, flatShading: true, map: grain, ...rock, ...extra });
   const stone = mat(0x7d909c);
   const moss = mat(0x55756c);
-  const fibre = (u, v) => noise(u, v * 0.08, 50) * 0.6 + fbm(u, v, 5) * 0.4;
+  const fibre = (u: number, v: number) => noise(u, v * 0.08, 50) * 0.6 + fbm(u, v, 5) * 0.4;
   const plank = texture((u, v) => gray(0.35 + fibre(u, v) * 0.7));
   const wood = mat(0x4a423a, { map: plank, ...surface(fibre, 4, (u, v, h) => [0.95 - h * 0.25, 0], 256) });
-  const rust = (u, v) => clamp01((fbm(u, v, 4) - 0.48) * 5);
+  const rust = (u: number, v: number) => clamp01((fbm(u, v, 4) - 0.48) * 5);
   const patina = texture((u, v) => {
     const drip = fbm(u, v * 0.25, 24, 3);
     return mix([176, 140, 84], [86, 176, 152], rust(u, v)).map((c) => Math.min(255, c * (0.65 + drip * 0.7)));
@@ -68,8 +68,8 @@ export function createStage(canvas, radius) {
   for (const map of new Set([patina, metal.normalMap, metal.aoMap])) map.repeat.set(3, 1);
   const bronze = mat(0xffffff, { map: patina, ...metal, side: THREE.DoubleSide, flatShading: false });
   const decor = new THREE.Group();
-  const add = (geo, m, x, y, z, parent = decor) => {
-    if (geo.type === 'BoxGeometry') {
+  const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = decor) => {
+    if (geo instanceof THREE.BoxGeometry) {
       // Skala UV ikut ukuran balok, biar teksturnya ga melar.
       const { width: w, height: h, depth: d } = geo.parameters;
       const { uv } = geo.attributes;
@@ -88,7 +88,7 @@ export function createStage(canvas, radius) {
 
   // Ubin batu di bawah air, masih bundar dan rata.
   const tones = [0x7a8e96, 0x657880, 0x8a9a9c];
-  const slabs = tones.map(() => ({ position: [], uv: [] }));
+  const slabs = tones.map((): { position: number[]; uv: number[] } => ({ position: [], uv: [] }));
   for (let ring = 0; ring < 5; ring++) {
     const inner = (radius / 5) * ring;
     const outer = (radius / 5) * (ring + 1);
@@ -119,7 +119,7 @@ export function createStage(canvas, radius) {
   });
 
   // Gelombang air dari kemiringan noise.
-  const slope = (u, v) => {
+  const slope = (u: number, v: number) => {
     const e = 1 / 256;
     const dx = fbm((u + e) % 1, v, 6, 4) - fbm((u - e + 1) % 1, v, 6, 4);
     const dy = fbm(u, (v + e) % 1, 6, 4) - fbm(u, (v - e + 1) % 1, 6, 4);
@@ -191,7 +191,8 @@ export function createStage(canvas, radius) {
   }
 
   // Lentera arwah pucat, mengapung.
-  const lanterns = [];
+  type Glowing = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  const lanterns: { lamp: THREE.Mesh; streak: Glowing; x: number; z: number; seed: number }[] = [];
   const soft = texture((u, v) => gray(clamp01(1 - Math.hypot(u - 0.5, v - 0.5) * 2) ** 2), true, 64);
   const glow = new THREE.MeshBasicMaterial({ color: 0xbdf3ff });
   for (let i = 0; i < 6; i++) {
@@ -226,7 +227,7 @@ export function createStage(canvas, radius) {
   scene.add(mirror);
 
   // Riak air.
-  const ripples = [];
+  const ripples: { o: THREE.Mesh; m: THREE.MeshBasicMaterial; offset: number }[] = [];
   const rippleGeo = new THREE.RingGeometry(0.95, 1, 48);
   for (let i = 0; i < 26; i++) {
     const m = new THREE.MeshBasicMaterial({ color: 0xbfe2f0, transparent: true, depthWrite: false });
@@ -272,7 +273,7 @@ export function createStage(canvas, radius) {
   starGeo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
   scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xcfe4ff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.4 })));
 
-  function update(time) {
+  function update(time: number) {
     waves.offset.set(time * 0.012, time * 0.018);
     haze.forEach((alpha, i) => alpha.offset.set(time * (0.01 + i * 0.006), time * 0.004));
     for (const { lamp, streak, x, z, seed } of lanterns) {
@@ -305,9 +306,9 @@ export function createStage(canvas, radius) {
   let frames = 0;
   let spent = 0;
   let slow = 0;
-  let before = null;
+  let before: { average: number; ratio: number } | null = null;
   let settled = false;
-  function adapt(seconds) {
+  function adapt(seconds: number) {
     if (settled || seconds > 0.1) return;
     spent += seconds;
     if (++frames < 60) return;

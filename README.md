@@ -67,9 +67,9 @@ panel `T` selagi main.
 
 - `src/sim/` aturan main dalam TypeScript, tanpa grafis, dites di GitHub Actions
 - `src/render/` arena, karakter, efek
-  (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.js`)
-- `src/music.js` musik adaptif: tema judul, lagu boss, lapisan amarah
-- `src/main.js` loop, kamera, HUD
+  (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.ts`)
+- `src/music.ts` musik adaptif: tema judul, lagu boss, lapisan amarah
+- `src/main.ts` loop, kamera, HUD
 
 ## Cek
 

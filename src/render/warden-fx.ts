@@ -5,10 +5,20 @@ import * as THREE from 'three';
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const STEP = 1 / 60;
 
+interface Knot {
+  now: THREE.Vector3;
+  was: THREE.Vector3;
+  r: number;
+  c: number;
+}
+/** Mengisi titik dalam dan luar pita di posisi `u` sepanjang ayunan. */
+type Sample = (u: number, inner: THREE.Vector3, outer: THREE.Vector3) => void;
+export type GlowFactory = ReturnType<typeof createGlowFactory>;
+
 function softDot() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d')!;
   const fade = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
   fade.addColorStop(0, 'rgba(255,255,255,1)');
   fade.addColorStop(0.3, 'rgba(255,255,255,0.45)');
@@ -20,7 +30,7 @@ function softDot() {
 
 export function createGlowFactory() {
   const map = softDot();
-  const make = (color, size) => {
+  const make = (color: number, size: number) => {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
@@ -32,7 +42,7 @@ export function createGlowFactory() {
 }
 
 /** Jubah: simulasi Verlet. Titik di ruang dunia, digambar di ruang `root`. */
-export function createCape(root, chest, material) {
+export function createCape(root: THREE.Object3D, chest: THREE.Object3D, material: THREE.Material) {
   const columns = 11;
   const rows = 10;
   const width = 1.4;
@@ -40,14 +50,14 @@ export function createCape(root, chest, material) {
   // Panjang tiap kolom beda-beda supaya ujungnya sobek.
   const lengths = [1.45, 1.9, 1.6, 2.05, 1.75, 1.5, 1.95, 2.1, 1.55, 1.85, 1.35];
 
-  const points = [];
+  const points: Knot[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < columns; c++) points.push({ now: vec(), was: vec(), r, c });
   }
-  const at = (r, c) => points[r * columns + c];
-  const gap = (c) => lengths[c] / (rows - 1);
-  const spread = (r) => (width * (1 + 0.55 * (r / (rows - 1)))) / (columns - 1);
-  const links = [];
+  const at = (r: number, c: number) => points[r * columns + c];
+  const gap = (c: number) => lengths[c] / (rows - 1);
+  const spread = (r: number) => (width * (1 + 0.55 * (r / (rows - 1)))) / (columns - 1);
+  const links: [Knot, Knot, number][] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < columns; c++) {
       if (r + 1 < rows) links.push([at(r, c), at(r + 1, c), gap(c)]);
@@ -61,7 +71,7 @@ export function createCape(root, chest, material) {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   // Lubang bekas terbakar.
   const holes = new Set(['5:2', '6:2', '7:7', '4:8', '8:4', '8:9']);
-  const index = [];
+  const index: number[] = [];
   for (let r = 0; r + 1 < rows; r++) {
     for (let c = 0; c + 1 < columns; c++) {
       if (holes.has(`${r}:${c}`)) continue;
@@ -76,7 +86,7 @@ export function createCape(root, chest, material) {
   root.add(mesh);
 
   const pin = vec();
-  const pinAt = (c) => {
+  const pinAt = (c: number) => {
     const u = c / (columns - 1) - 0.5;
     pin.set(top.x + u * width, top.y - Math.abs(u) * 0.12, top.z + u * u * 0.5);
     return chest.localToWorld(pin);
@@ -93,7 +103,7 @@ export function createCape(root, chest, material) {
 
   const delta = vec();
   const local = vec();
-  function simulate(time) {
+  function simulate(time: number) {
     for (const p of points) {
       if (p.r === 0) {
         p.now.copy(pinAt(p.c));
@@ -145,7 +155,10 @@ export function createCape(root, chest, material) {
 }
 
 /** Rantai menggantung dari titik `from` milik `node`. */
-export function createChain(root, node, from, count, material, weight) {
+export function createChain(
+  root: THREE.Object3D, node: THREE.Object3D, from: THREE.Vector3, count: number,
+  material: THREE.Material, weight?: THREE.BufferGeometry,
+) {
   const spacing = 0.1;
   const points = Array.from({ length: count + 1 }, () => ({ now: vec(), was: vec() }));
   const linkGeo = new THREE.TorusGeometry(0.058, 0.018, 6, 10);
@@ -220,7 +233,7 @@ export function createChain(root, node, from, count, material, weight) {
 }
 
 /** Bara kecil di ruang `root`: asap anglo, retakan, dan pusaran sebelum nova. */
-export function createMotes(root, map, count = 110) {
+export function createMotes(root: THREE.Object3D, map: THREE.Texture, count = 110) {
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
   const motes = Array.from({ length: count }, () => ({ at: vec(0, -10, 0), v: vec(), age: 1, life: 1, pull: 0 }));
@@ -235,7 +248,7 @@ export function createMotes(root, map, count = 110) {
   const tint = new THREE.Color();
   let cursor = 0;
 
-  function spawn(at, velocity, life, pull = 0) {
+  function spawn(at: THREE.Vector3, velocity: THREE.Vector3, life: number, pull = 0) {
     const mote = motes[cursor++ % count];
     mote.at.copy(at);
     mote.v.copy(velocity);
@@ -244,7 +257,7 @@ export function createMotes(root, map, count = 110) {
     mote.pull = pull;
   }
 
-  function update(dt, hot) {
+  function update(dt: number, hot: boolean) {
     motes.forEach((mote, i) => {
       mote.age += dt;
       const k = mote.age / mote.life;
@@ -271,13 +284,13 @@ export function createMotes(root, map, count = 110) {
 }
 
 /** Pita jejak ayunan. `sample(u, inner, outer)` mengisi dua titik di lintasan. */
-export function createTrail(root, steps = 28) {
+export function createTrail(root: THREE.Object3D, steps = 28) {
   const positions = new Float32Array((steps + 1) * 6);
   const colors = new Float32Array((steps + 1) * 6);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const index = [];
+  const index: number[] = [];
   for (let i = 0; i < steps; i++) {
     const a = i * 2;
     index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
@@ -293,7 +306,7 @@ export function createTrail(root, steps = 28) {
   const outer = vec();
   const tint = new THREE.Color(0xff6a24);
 
-  return function show(from, to, strength, sample) {
+  return function show(from: number, to: number, strength: number, sample: Sample) {
     mesh.visible = strength > 0.01 && to > from;
     if (!mesh.visible) return;
     for (let i = 0; i <= steps; i++) {

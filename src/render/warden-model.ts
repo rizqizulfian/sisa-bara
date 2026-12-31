@@ -2,10 +2,14 @@
 // tanduknya patah, dan pedang para pengembara sebelummu masih tertancap di
 // punggungnya. Arah: +z = depan, -x = tangan kanan, +x = tangan kiri.
 import * as THREE from 'three';
+import type { GlowFactory } from './warden-fx.ts';
+
+type Triple = [x: number, y: number, z: number];
+type Palette = ReturnType<typeof createPalette>;
 
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-const paint = (color, roughness = 0.6, extra = {}) =>
+const paint = (color: number, roughness = 0.6, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, ...extra });
 
 export function createPalette() {
@@ -32,7 +36,7 @@ export function createPalette() {
   };
 }
 
-export function add(parent, geometry, mat, x = 0, y = 0, z = 0) {
+export function add(parent: THREE.Object3D, geometry: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) {
   const mesh = new THREE.Mesh(geometry, mat);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
@@ -40,7 +44,7 @@ export function add(parent, geometry, mat, x = 0, y = 0, z = 0) {
   return mesh;
 }
 
-export function group(parent, x = 0, y = 0, z = 0) {
+export function group(parent: THREE.Object3D, x = 0, y = 0, z = 0) {
   const node = new THREE.Group();
   node.position.set(x, y, z);
   node.rotation.order = 'YXZ';
@@ -48,17 +52,17 @@ export function group(parent, x = 0, y = 0, z = 0) {
   return node;
 }
 
-const ball = (r, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
-const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
-const tube = (top, bottom, height, sides = 14, open = false) =>
+const ball = (r: number, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
+const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
+const tube = (top: number, bottom: number, height: number, sides = 14, open = false) =>
   new THREE.CylinderGeometry(top, bottom, height, sides, 1, open);
-const ring = (r, thickness, sweep = Math.PI * 2) => new THREE.TorusGeometry(r, thickness, 8, 28, sweep);
-const cone = (r, height, sides = 7) => new THREE.ConeGeometry(r, height, sides);
-const lathe = (points, sides = 22) =>
+const ring = (r: number, thickness: number, sweep = Math.PI * 2) => new THREE.TorusGeometry(r, thickness, 8, 28, sweep);
+const cone = (r: number, height: number, sides = 7) => new THREE.ConeGeometry(r, height, sides);
+const lathe = (points: number[][], sides = 22) =>
   new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), sides);
-const dome = (r, sweep = 0.5) => new THREE.SphereGeometry(r, 11, 5, 0, Math.PI * 2, 0, Math.PI * sweep);
+const dome = (r: number, sweep = 0.5) => new THREE.SphereGeometry(r, 11, 5, 0, Math.PI * 2, 0, Math.PI * sweep);
 
-function slab(points, depth, bevel = 0.014) {
+function slab(points: number[][], depth: number, bevel = 0.014) {
   const shape = new THREE.Shape();
   points.forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y)));
   const geo = new THREE.ExtrudeGeometry(shape, {
@@ -69,12 +73,12 @@ function slab(points, depth, bevel = 0.014) {
 }
 
 /** Pipa meruncing sepanjang kurva: buat tanduk dan taring. */
-function horn(points, base, tip, sides = 9) {
+function horn(points: Triple[], base: number, tip: number, sides = 9) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => vec(...p)));
   const steps = 16;
   const frames = curve.computeFrenetFrames(steps, false);
-  const positions = [];
-  const index = [];
+  const positions: number[] = [];
+  const index: number[] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const centre = curve.getPointAt(t);
@@ -101,7 +105,7 @@ function horn(points, base, tip, sides = 9) {
 }
 
 /** Retakan menyala: potongan-potongan tipis zig-zag. */
-function crack(parent, points, mat, width = 0.014) {
+function crack(parent: THREE.Object3D, points: Triple[], mat: THREE.Material, width = 0.014) {
   const up = vec(0, 1, 0);
   for (let i = 0; i + 1 < points.length; i++) {
     const a = vec(...points[i]);
@@ -114,7 +118,7 @@ function crack(parent, points, mat, width = 0.014) {
   }
 }
 
-export function buildHead(chest, m, glowSprite) {
+export function buildHead(chest: THREE.Object3D, m: Palette, glowSprite: GlowFactory) {
   const head = group(chest, 0, 1.36, 0.34);
   head.scale.setScalar(1.12);
   add(chest, tube(0.19, 0.26, 0.4), m.soot, 0, 1.17, 0.23).rotation.x = 0.55;
@@ -196,7 +200,7 @@ export function buildHead(chest, m, glowSprite) {
   return { head, jaw, eyes, brows, inside };
 }
 
-function brokenSword(parent, m, [x, y, z], [rx, rz], length) {
+function brokenSword(parent: THREE.Object3D, m: Palette, [x, y, z]: Triple, [rx, rz]: [number, number], length: number) {
   const sword = group(parent, x, y, z);
   sword.rotation.set(rx, 0, rz);
   add(sword, box(0.075, length, 0.022), m.plate, 0, length / 2, 0);
@@ -205,7 +209,7 @@ function brokenSword(parent, m, [x, y, z], [rx, rz], length) {
   add(sword, ball(0.045, 8, 6), m.bronze, 0, length + 0.25, 0);
 }
 
-export function buildTorso(chest, m, glowSprite) {
+export function buildTorso(chest: THREE.Object3D, m: Palette, glowSprite: GlowFactory) {
   // Lempeng perut bertumpuk.
   for (const [i, r] of [0.34, 0.38, 0.43].entries()) {
     const lame = add(chest, tube(r + 0.03, r, 0.17, 20), i % 2 ? m.plate : m.iron, 0, 0.04 + i * 0.13, 0);
@@ -252,7 +256,7 @@ export function buildTorso(chest, m, glowSprite) {
 }
 
 /** Bahu kanan: tiga lempeng bersusun dengan paku. Bahu kiri: anglo bara. */
-export function buildShoulders(chest, m, glowSprite) {
+export function buildShoulders(chest: THREE.Object3D, m: Palette, glowSprite: GlowFactory) {
   const right = group(chest, -0.69, 1.05, 0);
   right.rotation.z = 0.32;
   [[0.36, 0, 0], [0.32, -0.09, -0.15], [0.27, -0.08, -0.29]].forEach(([r, x, y], i) => {
@@ -297,14 +301,14 @@ export function buildShoulders(chest, m, glowSprite) {
   return { right, left, brazier, halo };
 }
 
-export function buildHips(body, m) {
+export function buildHips(body: THREE.Object3D, m: Palette) {
   const hips = group(body);
   add(hips, tube(0.36, 0.33, 0.26, 16), m.soot, 0, 0, 0).scale.z = 0.8;
   add(hips, tube(0.39, 0.39, 0.12, 20), m.leather, 0, 0.08, 0).scale.z = 0.8;
   add(hips, slab([[0, 0.11], [0.11, 0], [0, -0.11], [-0.11, 0]], 0.06), m.bronze, 0, 0.07, 0.33);
   add(hips, ball(0.042, 8, 6), m.ember, 0, 0.07, 0.38);
 
-  const flap = (angle, outline, mat, trim) => {
+  const flap = (angle: number, outline: number[][], mat: THREE.Material, trim?: (hinge: THREE.Object3D) => void) => {
     const pivot = group(hips, Math.sin(angle) * 0.34, 0.02, Math.cos(angle) * 0.29);
     pivot.rotation.y = angle;
     const hinge = group(pivot);
@@ -314,7 +318,7 @@ export function buildHips(body, m) {
   };
   const tabard = [[-0.19, 0], [0.19, 0], [0.22, -0.82], [0.11, -0.72], [0.04, -0.93], [-0.08, -0.76], [-0.22, -0.86]];
   const tasset = [[-0.17, 0], [0.17, 0], [0.2, -0.34], [0, -0.45], [-0.2, -0.34]];
-  const rim = (hinge) => {
+  const rim = (hinge: THREE.Object3D) => {
     add(hinge, box(0.3, 0.035, 0.06), m.bronze, 0, -0.3, 0);
     add(hinge, ball(0.03, 8, 6), m.bronze, 0, -0.14, 0.035);
   };
@@ -329,7 +333,7 @@ export function buildHips(body, m) {
 }
 
 /** Ruas tungkai: menggantung ke -y dari sendinya. */
-function segment(parent, top, bottom, length, mat) {
+function segment(parent: THREE.Object3D, top: number, bottom: number, length: number, mat: THREE.Material) {
   const node = group(parent);
   add(node, tube(top, bottom, length), mat, 0, -length / 2, 0);
   add(node, ball(top, 12, 10), mat);
@@ -337,7 +341,7 @@ function segment(parent, top, bottom, length, mat) {
   return node;
 }
 
-export function buildArm(body, m, side) {
+export function buildArm(body: THREE.Object3D, m: Palette, side: number) {
   const upper = segment(body, 0.165, 0.125, 0.68, m.soot);
   add(upper, tube(0.175, 0.15, 0.32, 12), m.iron, 0, -0.33, 0);
   add(upper, ring(0.16, 0.022), m.bronze, 0, -0.47, 0).rotation.x = Math.PI / 2;
@@ -359,7 +363,7 @@ export function buildArm(body, m, side) {
   return { upper, lower, hand };
 }
 
-export function buildLeg(body, m) {
+export function buildLeg(body: THREE.Object3D, m: Palette) {
   const thigh = segment(body, 0.2, 0.15, 0.62, m.soot);
   add(thigh, tube(0.215, 0.165, 0.42, 12), m.iron, 0, -0.28, 0);
   const shin = segment(body, 0.15, 0.11, 0.62, m.soot);
@@ -376,9 +380,9 @@ export function buildLeg(body, m) {
 }
 
 /** Kapak-tombak raksasa. Genggaman di titik nol, +z = arah gagang, +y = mata. */
-export function buildWeapon(parent, m) {
+export function buildWeapon(parent: THREE.Object3D, m: Palette) {
   const weapon = group(parent);
-  const along = (mesh) => {
+  const along = (mesh: THREE.Mesh) => {
     mesh.rotation.x = Math.PI / 2;
     return mesh;
   };
@@ -389,7 +393,7 @@ export function buildWeapon(parent, m) {
   add(weapon, ring(0.09, 0.025), m.iron, 0, -0.1, -0.86).rotation.y = Math.PI / 2;
 
   // Bentuk digambar di bidang (panjang, tinggi), lalu diputar ke (z, y).
-  const flat = (points, depth, mat, bevel) => {
+  const flat = (points: number[][], depth: number, mat: THREE.Material, bevel?: number) => {
     const mesh = add(weapon, slab(points, depth, bevel), mat);
     mesh.rotation.y = -Math.PI / 2;
     return mesh;

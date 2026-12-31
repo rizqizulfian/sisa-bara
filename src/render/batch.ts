@@ -1,12 +1,17 @@
 // Gabungkan mesh yang bahannya sama, supaya GPU menerima jauh lebih sedikit perintah gambar.
 import * as THREE from 'three';
 
-function merge(meshes, toLocal) {
-  const withUv = Boolean(meshes[0].material.map);
-  const position = [];
-  const normal = [];
-  const uv = [];
-  const index = [];
+type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+export const isMesh = (node: THREE.Object3D): node is Solid => 'isMesh' in node;
+type ToLocal = (mesh: Solid) => THREE.Matrix4;
+
+function merge(meshes: Solid[], toLocal: ToLocal) {
+  const { material } = meshes[0];
+  const withUv = 'map' in material && Boolean(material.map);
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
   const point = new THREE.Vector3();
   const normalMatrix = new THREE.Matrix3();
   for (const mesh of meshes) {
@@ -39,8 +44,8 @@ function merge(meshes, toLocal) {
   return geometry;
 }
 
-function batchInto(parent, meshes, toLocal) {
-  const buckets = new Map();
+function batchInto(parent: THREE.Object3D, meshes: Solid[], toLocal: ToLocal) {
+  const buckets = new Map<string, Solid[]>();
   for (const mesh of meshes) {
     const key = `${mesh.material.uuid}:${mesh.castShadow}`;
     buckets.set(key, [...(buckets.get(key) ?? []), mesh]);
@@ -58,11 +63,11 @@ function batchInto(parent, meshes, toLocal) {
 }
 
 /** Per sendi: tiap grup digabung sendiri, jadi animasi grupnya tetap jalan. */
-export function batchJoints(root, keep = []) {
-  const groups = [];
-  root.traverse((node) => node.isGroup && groups.push(node));
+export function batchJoints(root: THREE.Object3D, keep: THREE.Object3D[] = []) {
+  const groups: THREE.Object3D[] = [];
+  root.traverse((node) => 'isGroup' in node && groups.push(node));
   for (const node of groups) {
-    const meshes = node.children.filter((child) => child.isMesh && !child.children.length && !keep.includes(child));
+    const meshes = node.children.filter((child): child is Solid => isMesh(child) && !child.children.length && !keep.includes(child));
     batchInto(node, meshes, (mesh) => {
       mesh.updateMatrix();
       return mesh.matrix;
@@ -71,17 +76,17 @@ export function batchJoints(root, keep = []) {
 }
 
 /** Benda diam: seluruh isi `root` jadi satu mesh per bahan. */
-export function batchStatic(root, keep = []) {
+export function batchStatic(root: THREE.Object3D, keep: THREE.Object3D[] = []) {
   root.updateMatrixWorld(true);
   const inverse = root.matrixWorld.clone().invert();
-  const meshes = [];
-  root.traverse((node) => node.isMesh && !keep.includes(node) && meshes.push(node));
+  const meshes: Solid[] = [];
+  root.traverse((node) => isMesh(node) && !keep.includes(node) && meshes.push(node));
   batchInto(root, meshes, (mesh) => new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld));
 }
 
 /** Hiasan kecil ga perlu ikut digambar ulang ke peta bayangan. */
-export function withoutShadow(root, materials) {
+export function withoutShadow(root: THREE.Object3D, materials: THREE.Material[]) {
   root.traverse((node) => {
-    if (node.isMesh && materials.includes(node.material)) node.castShadow = false;
+    if (isMesh(node) && materials.includes(node.material)) node.castShadow = false;
   });
 }

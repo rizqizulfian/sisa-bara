@@ -1,12 +1,14 @@
 const DEAD_ZONE = 0.22;
 
-export function createInput(canvas) {
-  const held = new Set();
-  const pressed = new Set();
-  let mouseX = 0;
-  let padWas = [];
+export type Tap = 'dodge' | 'attack' | 'heavy' | 'lock' | 'retry' | 'confirm' | 'pause' | 'panel' | 'mute';
 
-  const actions = {
+export function createInput(canvas: HTMLCanvasElement) {
+  const held = new Set<string>();
+  const pressed = new Set<Tap>();
+  let mouseX = 0;
+  let padWas: boolean[] = [];
+
+  const actions: Record<string, Tap | undefined> = {
     Space: 'dodge',
     KeyJ: 'attack',
     KeyL: 'heavy',
@@ -19,11 +21,12 @@ export function createInput(canvas) {
   };
 
   addEventListener('keydown', (e) => {
-    if (e.target.closest?.('input, button') && (e.code === 'Space' || e.code === 'Enter')) return;
+    if (e.target instanceof Element && e.target.closest('input, button') && (e.code === 'Space' || e.code === 'Enter')) return;
     if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
     if (e.repeat) return;
     held.add(e.code);
-    if (actions[e.code]) pressed.add(actions[e.code]);
+    const action = actions[e.code];
+    if (action) pressed.add(action);
     if (e.code === 'Tab') pressed.add('lock');
   });
   addEventListener('keyup', (e) => held.delete(e.code));
@@ -39,7 +42,7 @@ export function createInput(canvas) {
     if (e.buttons || document.pointerLockElement === canvas) mouseX += e.movementX;
   });
 
-  function read(dt) {
+  function read(dt: number) {
     let x = (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0);
     let y = (held.has('KeyW') || held.has('ArrowUp') ? 1 : 0) - (held.has('KeyS') || held.has('ArrowDown') ? 1 : 0);
     let sprint = held.has('ShiftLeft') || held.has('ShiftRight');
@@ -56,7 +59,7 @@ export function createInput(canvas) {
       }
       if (Math.abs(rx) > DEAD_ZONE) turn += rx * 2.7 * dt;
       const down = pad.buttons.map((button) => button.pressed);
-      const tapped = (i) => down[i] && !padWas[i];
+      const tapped = (i: number) => down[i] && !padWas[i];
       if (tapped(1)) pressed.add('dodge');
       if (tapped(5) || tapped(2)) pressed.add('attack');
       if (tapped(7) || tapped(3)) pressed.add('heavy');
