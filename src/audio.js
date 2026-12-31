@@ -1,116 +1,561 @@
 // Semua suara disintesis, jadi ga ada file aset.
-export function createAudio() {
+// Tiap efek disusun dari beberapa lapis (badan, serangan, ekor) dengan sedikit acak,
+// lalu lewat gema arena dan limiter.
+import { BOSS_ATTACKS } from './sim/tuning.js';
+
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+const jitter = (value, amount = 0.06) => value * rand(1 - amount, 1 + amount);
+const TAU = Math.PI * 2;
+
+/** `context` opsional, buat merender suara lewat OfflineAudioContext. */
+export function createAudio({ context = null } = {}) {
   let ctx = null;
-  let master = null;
+  let bus = null;
+  let reverb = null;
   let noiseBuffer = null;
+  let drive = null;
+  let ambient = null;
+  let bossVoice = null;
+  let lastWorld = null;
+  let stride = 0;
+  let shuffle = 0;
 
   function unlock() {
     if (!ctx) {
-      ctx = new AudioContext();
-      master = ctx.createGain();
-      master.gain.value = 0.55;
-      master.connect(ctx.destination);
-      noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      ctx = context ?? new AudioContext();
+      build();
+      if (!context) {
+        // Tab disembunyikan: api dan angin ikut diam.
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) ctx.suspend();
+          else ctx.resume();
+        });
+      }
     }
-    ctx.resume();
+    if (!context) ctx.resume();
   }
 
-  function envelope(volume, attack, length, delay) {
-    const gain = ctx.createGain();
-    const start = ctx.currentTime + delay;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(volume, start + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    gain.connect(master);
-    return { gain, start };
+  function build() {
+    noiseBuffer = makeBuffer(2, 1, () => rand(-1, 1));
+    drive = curve((x) => Math.tanh(x * 3.5));
+
+    // Limiter, lalu soft clip sebagai pagar terakhir supaya ga pernah pecah.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -3;
+    limiter.knee.value = 3;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.14;
+    // Compressor bawaan browser menaikkan volume sendiri, ini mengembalikannya.
+    const trim = gainNode(0.82);
+    const clip = ctx.createWaveShaper();
+    clip.curve = curve((x) => (Math.abs(x) < 0.7 ? x : Math.sign(x) * (0.7 + 0.27 * Math.tanh((Math.abs(x) - 0.7) / 0.27))));
+    limiter.connect(trim).connect(clip).connect(ctx.destination);
+
+    bus = gainNode(1);
+    bus.connect(limiter);
+
+    // Gema arena batu terbuka: pantulan awal pendek, ekor gelap.
+    reverb = ctx.createConvolver();
+    let smoothed = 0;
+    reverb.buffer = makeBuffer(1.8, 2, (i, rate) => {
+      const t = i / rate - 0.018;
+      if (t < 0) return 0;
+      smoothed += (rand(-1, 1) - smoothed) * Math.max(0.08, 0.7 - t * 0.6);
+      return smoothed * Math.exp(-t * 3.6);
+    });
+    const wet = gainNode(0.8);
+    reverb.connect(wet).connect(limiter);
+
+    ambient = createAmbient();
   }
 
-  function noise({ from, to, length, volume, type = 'bandpass', q = 1, attack = 0.02, delay = 0 }) {
-    if (!ctx) return;
-    const { gain, start } = envelope(volume, attack, length, delay);
+  function makeBuffer(seconds, channels, sample) {
+    const buffer = ctx.createBuffer(channels, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+    for (let c = 0; c < channels; c++) {
+      const data = buffer.getChannelData(c);
+      for (let i = 0; i < data.length; i++) data[i] = sample(i, ctx.sampleRate);
+    }
+    return buffer;
+  }
+
+  function curve(shape) {
+    const points = new Float32Array(1025);
+    for (let i = 0; i < points.length; i++) points[i] = shape((i / 512) - 1);
+    return points;
+  }
+
+  function gainNode(value) {
+    const node = ctx.createGain();
+    node.gain.value = value;
+    return node;
+  }
+
+  function filterNode(type, frequency, q = 0.7) {
+    const node = ctx.createBiquadFilter();
+    node.type = type;
+    node.frequency.value = frequency;
+    node.Q.value = q;
+    return node;
+  }
+
+  /** Satu kejadian suara: semua lapisnya lewat sini, dengan kiriman gema sendiri. */
+  function voice(room = 0.2, level = 1) {
+    const out = gainNode(level * rand(0.9, 1.08));
+    out.connect(bus);
+    if (room > 0) {
+      const send = gainNode(room);
+      out.connect(send).connect(reverb);
+    }
+    return { out, t: ctx.currentTime + 0.005 };
+  }
+
+  // Selubung: naik linear, turun eksponensial, lalu benar-benar nol.
+  function shapeGain(start, peak, attack, length) {
+    const node = ctx.createGain();
+    node.gain.setValueAtTime(0, start);
+    node.gain.linearRampToValueAtTime(peak, start + attack);
+    node.gain.exponentialRampToValueAtTime(peak * 0.002, start + length);
+    node.gain.linearRampToValueAtTime(0, start + length + 0.01);
+    return node;
+  }
+
+  function sweep(param, start, from, to, length, peak, peakAt) {
+    param.setValueAtTime(from, start);
+    if (peak) {
+      param.exponentialRampToValueAtTime(peak, start + length * peakAt);
+    }
+    param.exponentialRampToValueAtTime(to, start + length);
+  }
+
+  /** Noise tersaring. `peak` bikin sapuan naik lalu turun (buat desing). */
+  function noise(v, { at = 0, type = 'bandpass', from, to = from, peak, peakAt = 0.5, q = 0.8, gain, attack = 0.004, length }) {
+    const start = v.t + at;
     const source = ctx.createBufferSource();
     source.buffer = noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = type;
-    filter.Q.value = q;
-    filter.frequency.setValueAtTime(from, start);
-    filter.frequency.exponentialRampToValueAtTime(to, start + length);
-    source.connect(filter).connect(gain);
-    source.start(start);
-    source.stop(start + length);
+    source.loop = true;
+    const filter = filterNode(type, from, q);
+    const scale = jitter(1, 0.1);
+    sweep(filter.frequency, start, from * scale, to * scale, length, peak && peak * scale, peakAt);
+    source.connect(filter).connect(shapeGain(start, gain, attack, length)).connect(v.out);
+    source.start(start, rand(0, 1.9));
+    source.stop(start + length + 0.02);
   }
 
-  function tone({ from, to = from, length, volume, type = 'sine', attack = 0.005, delay = 0 }) {
-    if (!ctx) return;
-    const { gain, start } = envelope(volume, attack, length, delay);
+  /** Osilator dengan nada meluncur. `dirt` menambah distorsi, `cutoff` meredam. */
+  function tone(v, { at = 0, type = 'sine', from, to = from, gain, attack = 0.003, length, dirt = false, cutoff, detune = 0.04 }) {
+    const start = v.t + at;
     const osc = ctx.createOscillator();
     osc.type = type;
-    osc.frequency.setValueAtTime(from, start);
-    osc.frequency.exponentialRampToValueAtTime(to, start + length);
-    osc.connect(gain);
+    const scale = jitter(1, detune);
+    sweep(osc.frequency, start, from * scale, to * scale, length);
+    let node = osc;
+    if (dirt) {
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = drive;
+      node = node.connect(shaper);
+    }
+    if (cutoff) node = node.connect(filterNode('lowpass', cutoff));
+    node.connect(shapeGain(start, gain, attack, length)).connect(v.out);
     osc.start(start);
-    osc.stop(start + length);
+    osc.stop(start + length + 0.02);
   }
 
-  const sounds = {
-    roll() {
-      noise({ from: 350, to: 1900, length: 0.24, volume: 0.5, q: 0.8, attack: 0.06 });
-      noise({ from: 900, to: 180, length: 0.2, volume: 0.35, type: 'lowpass', delay: 0.2 });
-      tone({ from: 120, to: 50, length: 0.16, volume: 0.45, delay: 0.24 });
+  /** Benda berat menghantam: nada jatuh plus debum noise. */
+  function thump(v, { at = 0, from = 140, to = 42, gain = 0.7, length = 0.22 }) {
+    tone(v, { at, from, to, gain, length });
+    noise(v, { at, type: 'lowpass', from: from * 7, to: from, gain: gain * 0.55, length: length * 0.6 });
+  }
+
+  /** Logam: beberapa nada tak selaras, yang tinggi padam duluan. */
+  function metal(v, { at = 0, base, gain, length }) {
+    const partials = [1, 1.47, 2.09, 2.86, 3.93, 5.43];
+    const pitch = jitter(base, 0.05);
+    partials.forEach((ratio, i) => {
+      tone(v, { at, from: pitch * ratio, gain: gain / (1 + i * 0.6), length: length / (1 + i * 0.35), detune: 0.012, attack: 0.001 });
+    });
+  }
+
+  /** Butiran acak: kerikil, gemerincing zirah, retakan. */
+  function grains(v, { at = 0, count, span, from, to, gain, size = 0.025, type = 'bandpass', q = 2 }) {
+    for (let i = 0; i < count; i++) {
+      noise(v, {
+        at: at + (span * (i + Math.random())) / count,
+        type,
+        from: rand(from, to),
+        q,
+        gain: gain * rand(0.4, 1),
+        length: size * rand(0.6, 1.6),
+        attack: 0.001,
+      });
+    }
+  }
+
+  /** Geraman si Penjaga: dua gergaji sumbang lewat formant, bergetar. */
+  function growl(v, { at = 0, from, to, gain, length, attack = 0.08, formant = 480 }) {
+    const start = v.t + at;
+    const body = gainNode(1);
+    const throat = filterNode('lowpass', formant * 2.2, 1);
+    const mouth = filterNode('peaking', formant, 2);
+    mouth.gain.value = 12;
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = drive;
+    const level = gainNode(0.3);
+    body.connect(shaper).connect(mouth).connect(throat).connect(level).connect(shapeGain(start, gain, attack, length)).connect(v.out);
+
+    const rattle = ctx.createOscillator();
+    rattle.frequency.value = rand(24, 34);
+    const depth = gainNode(0.35);
+    rattle.connect(depth).connect(body.gain);
+    rattle.start(start);
+    rattle.stop(start + length + 0.02);
+
+    for (const ratio of [1, 1.013 + rand(0, 0.01)]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      sweep(osc.frequency, start, jitter(from) * ratio, jitter(to) * ratio, length);
+      osc.connect(body);
+      osc.start(start);
+      osc.stop(start + length + 0.02);
+    }
+  }
+
+  // Lonceng perunggu buat momen penting.
+  function bell(v, { at = 0, freq, gain, length }) {
+    [[1, 1], [2.0, 0.45], [2.76, 0.3], [5.4, 0.12]].forEach(([ratio, level], i) => {
+      tone(v, { at, from: freq * ratio, gain: gain * level, length: length / (1 + i * 0.5), detune: 0.002, attack: 0.004 });
+    });
+  }
+
+  function cancelBoss() {
+    if (!bossVoice) return;
+    const { gain } = bossVoice.out;
+    gain.cancelScheduledValues(ctx.currentTime);
+    gain.setTargetAtTime(0, ctx.currentTime, 0.03);
+    bossVoice = null;
+  }
+
+  // Ancang-ancang: suaranya membengkak sepanjang windup, jadi timing bisa didengar.
+  const windups = {
+    sweep(v, length) {
+      growl(v, { from: 72, to: 110, gain: 0.3, length: length + 0.1, attack: length * 0.8 });
+      grains(v, { count: 9, span: length * 0.8, from: 900, to: 2600, gain: 0.07 });
+      noise(v, { at: length * 0.3, type: 'lowpass', from: 200, to: 900, gain: 0.22, attack: length * 0.6, length: length * 0.72 });
     },
-    backstep() {
-      noise({ from: 1400, to: 400, length: 0.18, volume: 0.35 });
+    slam(v, length) {
+      growl(v, { from: 55, to: 98, gain: 0.34, length: length + 0.12, attack: length * 0.85, formant: 380 });
+      grains(v, { count: 14, span: length * 0.9, from: 500, to: 2000, gain: 0.08 });
+      tone(v, { type: 'triangle', from: 90, to: 260, gain: 0.12, attack: length * 0.9, length: length + 0.05 });
     },
-    swing() {
-      noise({ from: 800, to: 3200, length: 0.2, volume: 0.3, q: 2, delay: 0.12 });
+    combo1(v, length) {
+      growl(v, { from: 95, to: 130, gain: 0.27, length: length + 0.05, attack: length * 0.6, formant: 620 });
+      metal(v, { base: 330, gain: 0.04, length: 0.25 });
     },
-    hit() {
-      noise({ from: 4000, to: 600, length: 0.14, volume: 0.7, type: 'highpass' });
-      tone({ from: 190, to: 45, length: 0.22, volume: 0.9, type: 'triangle' });
+    combo2(v, length) {
+      growl(v, { from: 120, to: 160, gain: 0.25, length: length + 0.05, attack: length * 0.5, formant: 700 });
+      grains(v, { count: 4, span: length * 0.6, from: 1200, to: 3000, gain: 0.07 });
     },
-    perfect() {
-      tone({ from: 1320, length: 0.7, volume: 0.3 });
-      tone({ from: 1976, length: 0.9, volume: 0.2, delay: 0.04 });
-      noise({ from: 6000, to: 900, length: 0.5, volume: 0.25, q: 3 });
+    leap(v, length) {
+      growl(v, { from: 80, to: 140, gain: 0.3, length: length + 0.1, attack: length * 0.7, formant: 560 });
+      // Lepas landas, lalu desing badan besar di udara.
+      thump(v, { at: length, from: 110, to: 45, gain: 0.45 });
+      noise(v, { at: length, from: 250, peak: 1300, peakAt: 0.55, to: 350, q: 1.2, gain: 0.4, attack: 0.25, length: BOSS_ATTACKS.leap.air + 0.05 });
     },
-    evade() {
-      noise({ from: 2400, to: 700, length: 0.16, volume: 0.3, q: 4 });
-    },
-    hurt() {
-      tone({ from: 140, to: 40, length: 0.35, volume: 1, type: 'sawtooth' });
-      noise({ from: 1200, to: 150, length: 0.25, volume: 0.6, type: 'lowpass' });
-    },
-    windup() {
-      tone({ from: 70, to: 105, length: 0.5, volume: 0.22, type: 'sawtooth', attack: 0.15 });
-    },
-    strike() {
-      noise({ from: 500, to: 120, length: 0.3, volume: 0.55, type: 'lowpass' });
-    },
-    stagger() {
-      tone({ from: 440, to: 110, length: 0.6, volume: 0.4, type: 'square' });
-      noise({ from: 3000, to: 300, length: 0.45, volume: 0.45 });
-    },
-    block() {
-      tone({ from: 880, to: 620, length: 0.18, volume: 0.35, type: 'square' });
-      noise({ from: 5000, to: 1500, length: 0.12, volume: 0.55, type: 'highpass' });
-      tone({ from: 120, to: 60, length: 0.2, volume: 0.6 });
-    },
-    guardbreak() {
-      tone({ from: 320, to: 70, length: 0.5, volume: 0.6, type: 'square' });
-      noise({ from: 3500, to: 200, length: 0.4, volume: 0.65 });
-    },
-    nostamina() {
-      tone({ from: 160, length: 0.09, volume: 0.25, type: 'square' });
-    },
-    death() {
-      tone({ from: 110, to: 38, length: 2.2, volume: 0.6, type: 'sawtooth', attack: 0.3 });
-    },
-    win() {
-      [392, 523, 659].forEach((f, i) => tone({ from: f, length: 1.8, volume: 0.25, delay: i * 0.18, attack: 0.05 }));
+    nova(v, length) {
+      growl(v, { from: 48, to: 120, gain: 0.32, length: length + 0.15, attack: length * 0.9, formant: 520 });
+      noise(v, { from: 180, to: 3800, q: 1.5, gain: 0.34, attack: length * 0.95, length: length + 0.02 });
+      tone(v, { from: 110, to: 660, gain: 0.14, attack: length * 0.9, length: length + 0.04 });
+      grains(v, { at: length * 0.3, count: 24, span: length * 0.7, from: 2000, to: 6000, gain: 0.09, size: 0.012 });
     },
   };
 
-  return { unlock, play: (name) => sounds[name]?.() };
+  function swipe(v, weight) {
+    noise(v, { from: 160 / weight, peak: 1100 / weight, to: 220 / weight, q: 1.4, gain: 0.55 * weight, attack: 0.08, length: 0.3 });
+    noise(v, { type: 'highpass', from: 1800, peak: 3200, to: 1500, gain: 0.09, attack: 0.07, length: 0.22 });
+    thump(v, { at: 0.06, from: 95 / weight, to: 40, gain: 0.3 * weight });
+  }
+
+  const strikes = {
+    sweep(v) {
+      swipe(v, 1.15);
+      grains(v, { at: 0.05, count: 10, span: 0.25, from: 700, to: 2400, gain: 0.12 });
+    },
+    slam(v) {
+      thump(v, { from: 120, to: 28, gain: 0.95, length: 0.55 });
+      noise(v, { type: 'lowpass', from: 2400, to: 90, gain: 0.7, length: 0.6 });
+      noise(v, { type: 'highpass', from: 2500, gain: 0.35, length: 0.05, attack: 0.001 });
+      grains(v, { at: 0.08, count: 18, span: 0.55, from: 400, to: 2600, gain: 0.16, size: 0.035 });
+    },
+    combo1(v) {
+      swipe(v, 0.95);
+    },
+    combo2(v) {
+      swipe(v, 1.1);
+      metal(v, { at: 0.04, base: 260, gain: 0.05, length: 0.3 });
+    },
+    leap(v) {
+      strikes.slam(v);
+      thump(v, { at: 0.04, from: 75, to: 25, gain: 0.6, length: 0.7 });
+    },
+    nova(v) {
+      thump(v, { from: 160, to: 24, gain: 0.9, length: 0.8 });
+      noise(v, { from: 3000, to: 160, q: 0.5, gain: 0.75, length: 0.9 });
+      noise(v, { type: 'highpass', from: 5000, to: 1200, gain: 0.25, length: 0.5 });
+      growl(v, { from: 110, to: 45, gain: 0.3, length: 0.8, attack: 0.01 });
+      grains(v, { at: 0.1, count: 30, span: 0.9, from: 1800, to: 6000, gain: 0.1, size: 0.012 });
+    },
+  };
+
+  const sounds = {
+    roll() {
+      const v = voice(0.14, 1.3);
+      // Dorongan kaki, kain berdesir, badan berguling di batu, mendarat.
+      noise(v, { type: 'lowpass', from: 900, to: 200, gain: 0.3, length: 0.08 });
+      noise(v, { from: 300, peak: 1500, to: 450, gain: 0.32, attack: 0.07, length: 0.34 });
+      grains(v, { at: 0.07, count: 8, span: 0.28, from: 1800, to: 4200, gain: 0.09 });
+      thump(v, { at: 0.17, from: 115, to: 55, gain: 0.34, length: 0.14 });
+      thump(v, { at: 0.34, from: 140, to: 50, gain: 0.44, length: 0.18 });
+      grains(v, { at: 0.34, count: 6, span: 0.14, from: 600, to: 2000, gain: 0.12 });
+    },
+    backstep() {
+      const v = voice(0.14, 1.4);
+      noise(v, { from: 500, peak: 1400, to: 500, gain: 0.3, attack: 0.04, length: 0.2 });
+      grains(v, { count: 4, span: 0.12, from: 2000, to: 4000, gain: 0.08 });
+      thump(v, { at: 0.2, from: 130, to: 60, gain: 0.32, length: 0.12 });
+      noise(v, { at: 0.21, from: 1800, to: 700, gain: 0.14, length: 0.14 });
+    },
+    swing({ rollAttack } = {}) {
+      const v = voice(0.16, 2.1);
+      const heavy = rollAttack ? 1.3 : 1;
+      // Puncak desing pas pedangnya aktif (sekitar 0,2 detik).
+      noise(v, { at: 0.1, from: 500 / heavy, peak: 3000 / heavy, to: 900, peakAt: 0.55, q: 2.2, gain: 0.55 * heavy, attack: 0.09, length: 0.22 });
+      noise(v, { at: 0.12, type: 'highpass', from: 4000, peak: 7000, to: 4500, gain: 0.08, attack: 0.07, length: 0.17 });
+      tone(v, { at: 0.13, from: jitter(2100), to: 1700, gain: 0.025 * heavy, attack: 0.05, length: 0.3 });
+      noise(v, { type: 'lowpass', from: 700, to: 250, gain: 0.16, length: 0.1 });
+      if (rollAttack) noise(v, { at: 0.08, from: 180, peak: 700, to: 200, gain: 0.3, attack: 0.1, length: 0.28 });
+    },
+    hit({ damage = 16 } = {}) {
+      const heavy = damage >= 24;
+      const v = voice(heavy ? 0.3 : 0.2, 1.8);
+      // Tajam di awal, daging/zirah di tengah, debum di bawah.
+      noise(v, { type: 'highpass', from: 3200, to: 1800, gain: 0.6, attack: 0.001, length: 0.05 });
+      noise(v, { from: 1700, to: 280, q: 1.1, gain: 0.75, attack: 0.001, length: 0.16 });
+      thump(v, { from: 210, to: 46, gain: heavy ? 0.95 : 0.75, length: heavy ? 0.32 : 0.22 });
+      tone(v, { type: 'square', from: 120, to: 55, gain: 0.2, dirt: true, cutoff: 900, length: 0.09 });
+      metal(v, { base: 620, gain: 0.07, length: 0.22 });
+      grains(v, { at: 0.02, count: heavy ? 9 : 5, span: 0.11, from: 1200, to: 5000, gain: 0.18, size: 0.018 });
+      if (heavy) thump(v, { at: 0.03, from: 80, to: 30, gain: 0.5, length: 0.4 });
+    },
+    perfect() {
+      const v = voice(0.55);
+      // Udara tersedot, lalu denting bening dan dengung rendah: waktu melambat.
+      noise(v, { from: 6500, to: 500, q: 3, gain: 0.3, attack: 0.001, length: 0.6 });
+      bell(v, { freq: 1318, gain: 0.2, length: 1.1 });
+      bell(v, { at: 0.07, freq: 1976, gain: 0.12, length: 1.2 });
+      tone(v, { from: 180, to: 45, gain: 0.35, attack: 0.02, length: 0.9 });
+      noise(v, { at: 0.05, type: 'highpass', from: 8000, gain: 0.05, attack: 0.3, length: 0.9 });
+    },
+    evade() {
+      const v = voice(0.22, 2.4);
+      noise(v, { from: 700, peak: 3000, to: 600, q: 3.5, gain: 0.6, attack: 0.06, length: 0.2 });
+      noise(v, { from: 250, peak: 700, to: 220, gain: 0.18, attack: 0.07, length: 0.22 });
+    },
+    block() {
+      const v = voice(0.34, 1.9);
+      noise(v, { type: 'highpass', from: 2500, gain: 0.55, attack: 0.001, length: 0.045 });
+      metal(v, { base: 410, gain: 0.17, length: 0.55 });
+      noise(v, { from: 900, to: 300, gain: 0.35, attack: 0.001, length: 0.12 });
+      thump(v, { from: 150, to: 58, gain: 0.6, length: 0.2 });
+    },
+    guardbreak() {
+      const v = voice(0.4);
+      noise(v, { type: 'highpass', from: 2000, gain: 0.6, attack: 0.001, length: 0.07 });
+      metal(v, { base: 290, gain: 0.2, length: 0.9 });
+      metal(v, { at: 0.07, base: 217, gain: 0.12, length: 0.7 });
+      tone(v, { type: 'sawtooth', from: 380, to: 60, gain: 0.3, dirt: true, cutoff: 1600, length: 0.45 });
+      grains(v, { at: 0.03, count: 18, span: 0.4, from: 1500, to: 6000, gain: 0.2, size: 0.02 });
+      thump(v, { from: 120, to: 32, gain: 0.8, length: 0.45 });
+    },
+    hurt({ damage = 28 } = {}) {
+      const v = voice(0.2, 1.6);
+      const weight = damage > 32 ? 1.15 : 1;
+      thump(v, { from: 180, to: 36, gain: 0.85 * weight, length: 0.34 });
+      noise(v, { type: 'lowpass', from: 2600, to: 180, gain: 0.65, attack: 0.001, length: 0.24 });
+      tone(v, { type: 'sawtooth', from: 110, to: 40, gain: 0.25, dirt: true, cutoff: 700, length: 0.3 });
+      grains(v, { count: 8, span: 0.18, from: 900, to: 3500, gain: 0.16 });
+      // Erangan pendek si Pengembara.
+      const grunt = jitter(185, 0.1);
+      tone(v, { at: 0.04, type: 'sawtooth', from: grunt, to: grunt * 0.7, gain: 0.2, attack: 0.02, cutoff: 1100, length: 0.22 });
+      noise(v, { at: 0.04, from: 750, to: 550, q: 4, gain: 0.3, attack: 0.02, length: 0.2 });
+    },
+    nostamina() {
+      const v = voice(0.05);
+      // Napas habis dan dua ketukan tumpul.
+      noise(v, { from: 1100, to: 500, q: 1.6, gain: 0.3, attack: 0.05, length: 0.24 });
+      tone(v, { type: 'triangle', from: 170, to: 150, gain: 0.25, length: 0.07 });
+      tone(v, { at: 0.09, type: 'triangle', from: 135, to: 115, gain: 0.22, length: 0.09 });
+    },
+    early() {
+      const v = voice(0.1);
+      tone(v, { at: 0.08, type: 'triangle', from: 520, to: 390, gain: 0.1, length: 0.18 });
+    },
+    late() {
+      const v = voice(0.1);
+      tone(v, { at: 0.02, type: 'triangle', from: 260, to: 175, gain: 0.14, length: 0.2 });
+    },
+    windup({ attack, windup } = {}) {
+      cancelBoss();
+      const v = voice(0.3);
+      const name = windups[attack] ? attack : 'sweep';
+      windups[name](v, windup ?? BOSS_ATTACKS[name].windup);
+      bossVoice = v;
+    },
+    strike({ attack } = {}) {
+      const big = attack === 'slam' || attack === 'leap' || attack === 'nova';
+      const v = voice(big ? 0.45 : 0.25, big ? 1.15 : 1.6);
+      (strikes[attack] ?? strikes.sweep)(v);
+    },
+    stagger() {
+      cancelBoss();
+      const v = voice(0.4);
+      metal(v, { base: 240, gain: 0.14, length: 0.9 });
+      growl(v, { at: 0.05, from: 130, to: 55, gain: 0.32, length: 0.85, attack: 0.03, formant: 650 });
+      // Lutut jatuh ke lantai.
+      thump(v, { at: 0.3, from: 110, to: 34, gain: 0.65, length: 0.35 });
+      grains(v, { at: 0.3, count: 12, span: 0.3, from: 700, to: 3000, gain: 0.13 });
+    },
+    enrage() {
+      const v = voice(0.6);
+      growl(v, { at: 0.08, from: 90, to: 135, gain: 0.42, length: 1.5, attack: 0.25, formant: 680 });
+      growl(v, { at: 0.08, from: 45, to: 62, gain: 0.3, length: 1.7, attack: 0.3, formant: 300 });
+      noise(v, { from: 250, peak: 2600, to: 500, peakAt: 0.3, gain: 0.45, attack: 0.3, length: 1.4 });
+      thump(v, { at: 0.08, from: 90, to: 28, gain: 0.7, length: 0.9 });
+      grains(v, { at: 0.1, count: 40, span: 1.3, from: 1500, to: 6000, gain: 0.12, size: 0.012 });
+    },
+    death() {
+      cancelBoss();
+      const v = voice(0.5, 0.8);
+      // Berlutut, rebah (selaras animasi), lalu bara padam.
+      thump(v, { at: 0.4, from: 120, to: 45, gain: 0.5, length: 0.25 });
+      thump(v, { at: 1.05, from: 100, to: 30, gain: 0.75, length: 0.5 });
+      grains(v, { at: 1.05, count: 12, span: 0.3, from: 1000, to: 4000, gain: 0.15 });
+      metal(v, { at: 1.1, base: 520, gain: 0.06, length: 0.5 });
+      noise(v, { at: 0.2, type: 'highpass', from: 5000, to: 1200, gain: 0.1, attack: 0.3, length: 2 });
+      tone(v, { type: 'sawtooth', from: 98, to: 36, gain: 0.22, attack: 0.35, cutoff: 420, length: 2.6 });
+      tone(v, { from: 49, to: 30, gain: 0.3, attack: 0.3, length: 2.6 });
+      bell(v, { at: 0.15, freq: 146, gain: 0.18, length: 2.4 });
+    },
+    win() {
+      cancelBoss();
+      const v = voice(0.65, 0.8);
+      // Penjaga tumbang jadi abu, lalu lonceng.
+      growl(v, { from: 120, to: 35, gain: 0.3, length: 1.4, attack: 0.03 });
+      thump(v, { at: 0.55, from: 100, to: 26, gain: 0.8, length: 0.8 });
+      noise(v, { at: 0.5, type: 'lowpass', from: 2500, to: 150, gain: 0.3, attack: 0.1, length: 1.6 });
+      grains(v, { at: 0.6, count: 30, span: 1.2, from: 800, to: 4000, gain: 0.09 });
+      [392, 523.25, 659.25, 783.99].forEach((freq, i) => bell(v, { at: 0.9 + i * 0.2, freq, gain: 0.14, length: 2.4 - i * 0.2 }));
+    },
+  };
+
+  /** Satu langkah: tumit, gesekan kerikil, dan sedikit zirah. */
+  function footstep(gait) {
+    const sprint = gait === 'sprint';
+    const soft = gait === 'guard';
+    const v = voice(0.1, sprint ? 1 : soft ? 0.5 : 0.7);
+    thump(v, { from: jitter(sprint ? 135 : 115, 0.15), to: 55, gain: sprint ? 0.26 : 0.18, length: sprint ? 0.11 : 0.09 });
+    noise(v, { from: rand(900, 1700), to: 500, q: 1, gain: soft ? 0.14 : 0.18, length: soft ? 0.14 : 0.07 });
+    grains(v, { at: 0.01, count: sprint ? 4 : 2, span: 0.05, from: 2000, to: 4500, gain: 0.07, size: 0.012 });
+    if (sprint) grains(v, { at: 0.02, count: 2, span: 0.05, from: 3500, to: 6000, gain: 0.05 });
+  }
+
+  // Api anglo dan angin: dua loop, volumenya diatur dari posisi pemain.
+  function createAmbient() {
+    const loop = (buffer, ...chain) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      chain.reduce((from, to) => from.connect(to), source);
+      source.start();
+    };
+
+    // Letupan jarang di atas deru api.
+    const fireLength = 9;
+    const fireBuffer = makeBuffer(fireLength, 1, () => 0);
+    const data = fireBuffer.getChannelData(0);
+    for (let n = 0; n < fireLength * 11; n++) {
+      const at = Math.floor(Math.random() * (data.length - 2000));
+      const size = Math.floor(rand(30, 500));
+      const level = Math.random() ** 3;
+      for (let i = 0; i < size; i++) data[at + i] += rand(-1, 1) * level * (1 - i / size) ** 3;
+    }
+    const fire = gainNode(0);
+    loop(fireBuffer, filterNode('highpass', 900), fire, bus);
+    const roar = gainNode(0);
+    loop(noiseBuffer, filterNode('lowpass', 260), roar, bus);
+
+    const windFilter = filterNode('bandpass', 340, 0.9);
+    const wind = gainNode(0);
+    loop(noiseBuffer, windFilter, wind, bus);
+    wind.gain.setTargetAtTime(0.05, ctx.currentTime, 1.5);
+    // Dua LFO pelan yang ga sinkron, jadi hembusannya ga terdengar berulang.
+    for (const [rate, amount, target] of [[0.07, 110, windFilter.frequency], [0.113, 0.022, wind.gain]]) {
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = rate;
+      lfo.connect(gainNode(amount)).connect(target);
+      lfo.start();
+    }
+
+    let level = -1;
+    return {
+      near(closeness) {
+        if (Math.abs(closeness - level) < 0.02) return;
+        level = closeness;
+        fire.gain.setTargetAtTime(0.05 + closeness * 0.3, ctx.currentTime, 0.2);
+        roar.gain.setTargetAtTime(0.012 + closeness * 0.08, ctx.currentTime, 0.2);
+      },
+    };
+  }
+
+  /**
+   * Dipanggil tiap frame: langkah kaki dan jarak ke anglo.
+   * `dt` waktu animasi, supaya irama langkah sama dengan kaki di layar.
+   */
+  function update(world, dt) {
+    if (!ctx) return;
+    if (world !== lastWorld) {
+      cancelBoss();
+      lastWorld = world;
+    }
+    const { player: p } = world;
+
+    // Anglo ada di empat diagonal, 3,5 m di luar arena (lihat render/scene.js).
+    const ring = world.tuning.arena.radius + 3.5;
+    let nearest = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      nearest = Math.min(nearest, Math.hypot(p.x - Math.sin(a) * ring, p.z - Math.cos(a) * ring));
+    }
+    ambient.near(1 / (1 + (nearest / 7) ** 2));
+
+    if (dt <= 0) return;
+    if (p.state === 'run') {
+      // Sama dengan gait di render/hero.js: kaki menapak tiap setengah putaran.
+      const before = Math.floor((stride - Math.PI / 2) / Math.PI);
+      stride += dt * p.speed * 2;
+      if (Math.floor((stride - Math.PI / 2) / Math.PI) > before) footstep(p.speed > 5 ? 'sprint' : 'run');
+    } else if (p.state === 'guard' && p.speed > 0) {
+      shuffle += dt;
+      if (shuffle >= 0.42) {
+        shuffle = 0;
+        footstep('guard');
+      }
+    }
+  }
+
+  /** `data` opsional: isi event dari sim (attack, damage, rollAttack, windup). */
+  function play(name, data) {
+    if (ctx) sounds[name]?.(data);
+  }
+
+  return { unlock, play, update };
 }
