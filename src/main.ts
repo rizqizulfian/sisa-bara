@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { TUNING } from './sim/tuning.ts';
 import { createWorld, step, attackShape } from './sim/world.ts';
+import { RIDER } from './sim/tuning.ts';
 import { createDuel, stepDuel } from './sim/duel.ts';
 import { inIframes } from './sim/fighter.ts';
-import type { Bout, Duel, GameEvent, Input, Player, PlayerId, Point, Tuning, World } from './sim/types.ts';
+import type { Bout, Duel, FighterKind, GameEvent, Input, Player, PlayerId, Point, Tuning, World } from './sim/types.ts';
 import { createStage } from './render/scene.ts';
 import { createPost } from './render/post.ts';
 import { createWarden } from './render/warden.ts';
 import { createHero } from './render/hero.ts';
+import { createRider } from './render/rider.ts';
+import { createSkills } from './render/skills.ts';
 import type { BlowName } from './render/hero-motion.ts';
 import { cutDirection } from './render/hero-attacks.ts';
 import { createEffects, createTelegraph, createSwordTrail } from './render/fx.ts';
@@ -61,10 +64,16 @@ for (const [group, key] of SLIDERS) {
 const stage = createStage(canvas, tuning.arena.radius);
 const { scene, camera, update: updateStage, adapt } = stage;
 // Pemain 1 dan Pemain 2. Yang kedua cuma tampil di mode duel.
-const heroes = [createHero(), createHero('frost')];
+const wanderers = [createHero(), createHero('frost')];
+const riders = [createRider(0xffffff, 0xc0392b), createRider(0x8fd0ff, 0x2f6fae)];
+const kinds: [FighterKind, FighterKind] = ['wanderer', 'wanderer'];
+/** Badan yang sedang dipakai tiap pemain. */
+const heroes = [...wanderers] as (ReturnType<typeof createHero> | ReturnType<typeof createRider>)[];
+const models = [...wanderers, ...riders];
 const warden = createWarden();
-scene.add(...heroes.map(({ root }) => root), warden.root);
-heroes[1].root.visible = false;
+scene.add(...models.map(({ root }) => root), warden.root);
+for (const { root } of models.slice(1)) root.visible = false;
+const skills = createSkills(scene);
 const fx = createEffects(scene);
 const telegraph = createTelegraph(scene);
 const swordTrails = heroes.map(() => createSwordTrail(scene));
@@ -74,7 +83,7 @@ const bladeTip = new THREE.Vector3();
 const nudge = new THREE.Vector3();
 let tilt = 0;
 const heart = new THREE.Vector3();
-const post = createPost({ ...stage, bodies: [...heroes.map(({ root }) => root), warden.root], heart });
+const post = createPost({ ...stage, bodies: [...models.map(({ root }) => root), warden.root], heart });
 post.compile();
 const mood = { heat: 0, faint: 0, focus: 0 };
 const audio = createAudio();
@@ -112,16 +121,29 @@ function showOverlay(next: Screen, title: string, subtitle: string, button: stri
   const ended = next === 'lost' || next === 'won';
   $('controls').hidden = ended || duel !== null;
   $('duel-controls').hidden = ended || duel === null;
+  $('picks').hidden = next !== 'setup';
+  $('rider-help').hidden = ended || duel === null;
   // Roll Pemain 1 ada di Space: tombol yang terfokus bakal kepencet sebelum hasilnya kebaca.
   if (ended && duel) $('start').blur();
   else $('start').focus();
+}
+
+/** Tampilkan badan sesuai karakter pilihan; lawan boss selalu si Pengembara. */
+function wear() {
+  for (const { root } of models) root.visible = false;
+  for (const i of [0, 1]) {
+    heroes[i] = duel && kinds[i] === 'rider' ? riders[i] : wanderers[i];
+    heroes[i].root.visible = i === 0 || duel !== null;
+    $(`pick-${i + 1}`).textContent = `Player ${i + 1}: ${kinds[i] === 'rider' ? 'Raja Berkuda' : 'Pengembara'}`;
+    $(`skills-${i + 1}`).hidden = !duel || kinds[i] !== 'rider';
+  }
 }
 
 /** Pindah antara lawan boss (`null`) dan duel. */
 function setDuel(next: Duel | null) {
   duel = next;
   const on = next !== null;
-  heroes[1].root.visible = on;
+  wear();
   warden.root.visible = !on;
   $('vitals-2').hidden = $('tag-1').hidden = $('tag-2').hidden = !on;
   $('boss').hidden = on;
@@ -138,7 +160,7 @@ function toTitle() {
 
 function toSetup() {
   wins.fill(0);
-  setDuel(createDuel(tuning));
+  setDuel(createDuel(tuning, kinds));
   reset();
   showOverlay('setup', 'Duel', '', 'Mulai duel');
 }
@@ -153,7 +175,7 @@ function start() {
 }
 
 function reset() {
-  if (duel) duel = createDuel(tuning);
+  if (duel) duel = createDuel(tuning, kinds);
   else world = createWorld(tuning);
   lock = true;
   camYaw = Math.PI;
@@ -163,6 +185,15 @@ function reset() {
   if (duel) aimDuelCamera(duel, 1);
 }
 
+for (const i of [0, 1]) {
+  $(`pick-${i + 1}`).addEventListener('click', () => {
+    kinds[i] = kinds[i] === 'rider' ? 'wanderer' : 'rider';
+    duel = createDuel(tuning, kinds);
+    wins.fill(0);
+    wear();
+    aimDuelCamera(duel, 1);
+  });
+}
 $('start').addEventListener('click', start);
 $('other').addEventListener('click', () => {
   audio.unlock();
@@ -325,6 +356,23 @@ function react(event: GameEvent) {
   else if (event.type === 'enrage') call('BARANYA MENYALA', '#ff7a4d');
 }
 
+const FIRE = [0xff7a1c, 0x35b6ff];
+const SKILL_NAMES = ['TEBASAN API', 'DUEL KEHORMATAN', 'PASUKAN TENGKORAK'];
+
+/** Semburan api berbentuk kipas di depan penunggang. */
+function showFlame(p: Player) {
+  const color = FIRE[p.id];
+  for (let i = -3; i <= 3; i++) {
+    const a = p.facing + (i / 3) * ((RIDER.flame.arc * Math.PI) / 360);
+    const dir = { x: Math.sin(a), y: 0.12, z: Math.cos(a) };
+    fx.spray(p.x + dir.x, 1.2, p.z + dir.z, dir, color, 14, 1.5);
+    fx.cut(p.x + dir.x * 2.6, 1.1, p.z + dir.z * 2.6, dir, color, 2.2);
+  }
+  fx.ring(p.x, p.z, RIDER.flame.range, color, 0.5);
+  flash(p.id ? '#5ab4ff' : '#ff8a2a', 0.6, 400);
+  shake = Math.max(shake, 0.25);
+}
+
 /** Sama seperti `react`, tapi layarnya milik berdua: tulisan muncul di sisi pemainnya. */
 function reactDuel({ fighters }: Duel, event: GameEvent) {
   audio.play(event.type, event);
@@ -341,6 +389,17 @@ function reactDuel({ fighters }: Duel, event: GameEvent) {
     showPerfect(p);
   } else if (event.type === 'evade') fx.sparks(p.x, 1, p.z, 0x9fd8ff, 6);
   else if (event.type === 'hit') showHit(p, event, 0.3, 1.25);
+  else if (event.type === 'cast') {
+    call(SKILL_NAMES[p.skill], '#ffd54a', slot);
+    fx.ring(p.x, p.z, 1.8, FIRE[who], 0.5);
+  } else if (event.type === 'flame') showFlame(p);
+  else if (event.type === 'arena') {
+    fx.ring(event.x!, event.z!, duel!.arena!.radius, FIRE[who], 0.9);
+    fx.dust(event.x!, event.z!, 40, 6);
+    shake = Math.max(shake, 0.3);
+  } else if (event.type === 'army') {
+    for (const bones of duel!.army) if (bones.owner === who) fx.dust(bones.x, bones.z, 8, 2);
+  } else if (event.type === 'bones') fx.spray(event.x!, 1, event.z!, { x: 0, y: 0.8, z: 0 }, 0xe8e0c8, 18, 0.8);
   else if (event.type === 'hurt') showHurt(p, push, foe.cut);
   else if (event.type === 'parry') {
     call('TANGKIS', '#ffe2a3', slot);
@@ -447,7 +506,7 @@ function pin(el: HTMLElement, x: number, y: number, z: number, visible: boolean)
 function updateMarkers() {
   const { boss: b } = world;
   pin($('lockon'), b.x, 1.9, b.z, !duel && lock && b.state !== 'dead' && b.state !== 'air');
-  duel?.fighters.forEach((p) => pin($(`tag-${p.id + 1}`), p.x, 2.35, p.z, p.state !== 'dead'));
+  duel?.fighters.forEach((p) => pin($(`tag-${p.id + 1}`), p.x, p.kind === 'rider' ? 3.15 : 2.35, p.z, p.state !== 'dead'));
 }
 
 const percent = (v: number, max: number) => `${(v / max) * 100}%`;
@@ -461,6 +520,14 @@ function updateHud() {
   if (duel) {
     showVitals(duel.fighters[0], duel.tuning.player, '');
     showVitals(duel.fighters[1], duel.tuning.player, '-2');
+    for (const p of duel.fighters) {
+      if (p.kind !== 'rider') continue;
+      $(`skills-${p.id + 1}`).querySelectorAll('i').forEach((el, i) => {
+        const left = p.cooldowns[i];
+        el.classList.toggle('ready', left <= 0);
+        el.textContent = left > 0 ? String(Math.ceil(left)) : el.dataset.key!;
+      });
+    }
     wins.forEach((count, i) => ($(`wins-${i + 1}`).textContent = String(count)));
     if (screen === 'setup' && mode === 'title') {
       const { one, two } = padOwners();
@@ -543,7 +610,7 @@ addEventListener('gamepaddisconnected', pause);
 let last = performance.now();
 let accumulator = 0;
 // Tombol yang dipencet tapi belum sempat masuk ke satu langkah simulasi.
-const NO_TAPS = { dodge: false, attack: false, heavy: false };
+const NO_TAPS: Pick<Input, 'dodge' | 'attack' | 'heavy' | 'skill'> = { dodge: false, attack: false, heavy: false };
 const pending = [NO_TAPS, NO_TAPS];
 
 function toInput(controls: Controls, i: number): Input {
@@ -558,9 +625,9 @@ function toInput(controls: Controls, i: number): Input {
 }
 
 function advance(players: Controls[], dt: number) {
-  players.forEach(({ dodge, attack, heavy }, i) => {
+  players.forEach(({ dodge, attack, heavy, skill }, i) => {
     const was = pending[i];
-    pending[i] = { dodge: was.dodge || dodge, attack: was.attack || attack, heavy: was.heavy || heavy };
+    pending[i] = { dodge: was.dodge || dodge, attack: was.attack || attack, heavy: was.heavy || heavy, skill: skill ?? was.skill };
   });
   accumulator += dt;
   while (accumulator >= STEP) {
@@ -589,9 +656,14 @@ function frame(now: number) {
   if (taps.has('panel') && !busy) $('panel').hidden = !$('panel').hidden;
   if (taps.has('lock')) lock = !lock;
   if (taps.has('mute')) call(music.toggleMute() ? 'MUSIK MATI' : 'MUSIK NYALA', '#b8b1a4');
-  if (mode !== 'play' && taps.has('switch')) $(document.activeElement === $('other') ? 'start' : 'other').focus();
+  if (mode !== 'play' && taps.has('switch')) {
+    // Arah gamepad memutar fokus di antara tombol yang sedang tampil.
+    const buttons = [...$('overlay').querySelectorAll('button')].filter((button) => button.offsetParent);
+    buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement) + 1) % buttons.length]?.focus();
+  }
   if (mode !== 'play' && taps.has('confirm')) {
-    if (document.activeElement === $('other')) $('other').click();
+    const focused = document.activeElement;
+    if (focused instanceof HTMLButtonElement && $('overlay').contains(focused)) focused.click();
     else start();
   } else if (taps.has('pause')) {
     if (mode === 'title' && screen === 'setup') toTitle();
@@ -630,7 +702,8 @@ function frame(now: number) {
     hero.edge(bladeBase, bladeTip);
     const cutting = p.state === 'attack' && hero.cutting();
     const strong = p.move === 'heavy' || p.move === 'attack3';
-    swordTrails[i](animDt, cutting, bladeBase, bladeTip, strong ? (i ? 0x4aa8ff : 0xffa03c) : 0xd8e8ff);
+    swordTrails[i](animDt, cutting || (p.state === 'cast' && hero.cutting()), bladeBase, bladeTip, strong || p.state === 'cast' ? FIRE[i] : 0xd8e8ff);
+    if (p.state === 'cast') fx.embers(bladeTip.x, bladeTip.y, bladeTip.z, animDt, 40);
 
     ghostClocks[i] -= animDt;
     if (inIframes(bout, p) && ghostClocks[i] <= 0) {
@@ -641,6 +714,7 @@ function frame(now: number) {
   // Jejak pedang Pemain 2 dibiarkan habis sendiri kalau duelnya ditinggal.
   if (!duel) swordTrails[1](dt, false, bladeBase, bladeTip, 0);
   audio.update(bout, fighters, animDt);
+  skills.update(duel, animDt);
 
   if (!duel) warden.pose(b, animDt, player);
   const show = !duel && $<HTMLInputElement>('show-hitbox').checked && (b.state === 'windup' || b.state === 'air' || b.state === 'active');
@@ -660,7 +734,7 @@ function frame(now: number) {
   mood.faint += ((duel ? 0 : Math.max(0, 1 - player.hp / (tuning.player.hp * 0.35))) - mood.faint) * settle;
   mood.focus += ((bout.slow > 0 ? 1 : 0) - mood.focus) * (1 - Math.exp(-dt * 18));
   if (bossAlive) fx.embers(b.x, 1.9, b.z, animDt, b.enraged ? 34 : 9);
-  const quick = heroes.map((_, i) => ['attack', 'roll', 'backstep', 'hurt'].includes(fighters[i]?.state));
+  const quick = models.map((model) => fighters.some((p) => heroes[p.id] === model && ['attack', 'cast', 'roll', 'backstep', 'hurt'].includes(p.state)));
   post.render(now / 1000, frozen ? 0 : dt, mood, [...quick, !duel && (b.state === 'air' || b.state === 'active')], !calm.matches);
   requestAnimationFrame(frame);
 }

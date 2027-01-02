@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DUEL, TUNING } from '../src/sim/tuning.ts';
+import { DUEL, RIDER, TUNING } from '../src/sim/tuning.ts';
 import { createDuel, stepDuel } from '../src/sim/duel.ts';
 import type { Duel, EventName, Input, PlayerId } from '../src/sim/types.ts';
 
@@ -109,4 +109,53 @@ test('the players cannot stand inside each other', () => {
   run(duel, STEP);
   const [one, two] = duel.fighters;
   assert.ok(Math.hypot(one.x - two.x, one.z - two.z) >= TUNING.player.radius * 2 - 1e-6);
+});
+
+function mounted(gap = 3) {
+  const duel = createDuel(structuredClone(TUNING), ['rider', 'wanderer']);
+  duel.fighters[0].x = -gap / 2;
+  duel.fighters[1].x = gap / 2;
+  return duel;
+}
+
+test('only the rider has skills', () => {
+  const duel = setup();
+  run(duel, STEP, { skill: 0 });
+  assert.equal(duel.fighters[0].state, 'idle');
+});
+
+test('the flame slash reaches further than a sword and then cools down', () => {
+  const duel = mounted(4);
+  const seen = run(duel, 1, { skill: 0 });
+  assert.ok(has(seen, 'flame', 0) && has(seen, 'hurt', 1));
+  assert.equal(duel.fighters[1].hp, DUEL.hp - RIDER.flame.damage);
+  assert.ok(duel.fighters[0].cooldowns[0] > 0);
+});
+
+test('the honor duel keeps both players inside the ring until it ends', () => {
+  const duel = mounted();
+  run(duel, 1, { skill: 1 });
+  assert.ok(duel.arena);
+  run(duel, 3, {}, { move: { x: 1, z: 0 }, sprint: true });
+  const { arena, fighters } = duel;
+  assert.ok(arena && Math.hypot(fighters[1].x - arena.x, fighters[1].z - arena.z) <= arena.radius - fighters[1].radius + 1e-6);
+  run(duel, RIDER.honor.time);
+  assert.equal(duel.arena, null);
+});
+
+test('the ultimate starts locked, then raises an army that hurts the foe', () => {
+  const duel = mounted();
+  run(duel, STEP, { skill: 2 });
+  assert.equal(duel.fighters[0].state, 'idle');
+  duel.fighters[0].cooldowns[2] = 0;
+  const seen = run(duel, 5, { skill: 2 });
+  assert.ok(has(seen, 'army', 0) && has(seen, 'arena', 0));
+  assert.ok(duel.fighters[1].hp < DUEL.hp - RIDER.flame.damage);
+});
+
+test('a sword swing knocks a skeleton down', () => {
+  const duel = mounted(8);
+  duel.army.push({ id: 0, owner: 0, x: duel.fighters[1].x - 1.2, z: 0, facing: 0, state: 'walk', time: 0, age: 0, strikes: 2 });
+  const seen = run(duel, 0.5, {}, { attack: true });
+  assert.ok(has(seen, 'bones', 1));
 });

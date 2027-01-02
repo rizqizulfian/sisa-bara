@@ -54,6 +54,20 @@ membaca beberapa tombol sekaligus, jadi gamepad lebih enak.
 - Kena beruntun bisa diputus dengan roll; setelah tiga kali, kebal sampai berdiri lagi.
 - Nyawa dan angka khusus duel ada di `DUEL` di `src/sim/tuning.ts`.
 
+### Raja Berkuda
+
+Karakter kedua, dipilih di layar sebelum duel. Lebih cepat dan jangkauannya lebih
+jauh, tapi badannya lebih besar. Roll-nya jadi lompatan kuda.
+
+| Skill | Player 1 | Player 2 | Gamepad | Efek | Jeda |
+| --- | --- | --- | --- | --- | --- |
+| Tebasan Api | C | U | LT | semburan api di depan | 6 s |
+| Duel Kehormatan | V | O | A | lawan dikurung di lingkaran api 7 detik | 16 s |
+| Pasukan Tengkorak | B | P | Back | lingkaran, api, dan lima tengkorak sekaligus | 40 s |
+
+Skill bisa di-roll atau ditahan perisai, ga bisa ditangkis. Tengkorak roboh
+sekali tebas. Angkanya ada di `RIDER` di `src/sim/tuning.ts`.
+
 ## Apa yang bikin roll-nya enak
 
 - Cepat di awal, pelan di akhir (`ease`).

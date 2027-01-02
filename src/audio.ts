@@ -548,6 +548,31 @@ export function createAudio({ context = null, shared = null }: AudioOptions = {}
       tone(v, { at: 0.04, type: 'sawtooth', from: grunt, to: grunt * 0.7, gain: 0.2, attack: 0.02, cutoff: 1100, length: 0.22 });
       noise(v, { at: 0.04, from: 750, to: 550, q: 4, gain: 0.3, attack: 0.02, length: 0.2 });
     },
+    cast() {
+      const v = voice(0.3, 1.4);
+      noise(v, { from: 200, to: 2600, q: 1.5, gain: 0.35, attack: 0.35, length: 0.45 });
+      growl(v, { from: 90, to: 160, gain: 0.2, length: 0.5, attack: 0.3, formant: 600 });
+    },
+    flame() {
+      const v = voice(0.4, 1.3);
+      strikes.nova(v);
+      swipe(v, 1.4);
+    },
+    arena() {
+      const v = voice(0.6);
+      strikes.slam(v);
+      bell(v, { freq: 196, gain: 0.25, length: 2 });
+    },
+    army() {
+      const v = voice(0.5);
+      growl(v, { from: 60, to: 95, gain: 0.3, length: 1.4, attack: 0.4, formant: 420 });
+      grains(v, { at: 0.1, count: 45, span: 1.2, from: 600, to: 2800, gain: 0.14, size: 0.025 });
+    },
+    bones() {
+      const v = voice(0.25, 1.6);
+      thump(v, { from: 150, to: 60, gain: 0.4, length: 0.12 });
+      grains(v, { count: 14, span: 0.3, from: 900, to: 3500, gain: 0.2, size: 0.02 });
+    },
     nostamina() {
       const v = voice(0.05);
       // Napas habis dan dua ketukan tumpul.

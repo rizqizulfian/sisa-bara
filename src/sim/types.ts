@@ -2,7 +2,10 @@ import type { TUNING } from './tuning.ts';
 
 export type Tuning = typeof TUNING;
 
-export type PlayerState = 'idle' | 'run' | 'guard' | 'roll' | 'backstep' | 'attack' | 'hurt' | 'dead';
+export type PlayerState = 'idle' | 'run' | 'guard' | 'roll' | 'backstep' | 'attack' | 'cast' | 'hurt' | 'dead';
+export type FighterKind = 'wanderer' | 'rider';
+/** 0 = tebasan api, 1 = duel kehormatan, 2 = ultimate. */
+export type SkillId = 0 | 1 | 2;
 export type DodgeState = 'roll' | 'backstep';
 export type FreeState = 'idle' | 'run' | 'guard';
 export type MoveName = 'attack' | 'attack2' | 'attack3' | 'rollAttack' | 'heavy';
@@ -45,6 +48,7 @@ export interface Input {
   sprint: boolean;
   guard: boolean;
   lock: boolean;
+  skill?: SkillId;
 }
 
 export type Buffered = { kind: 'attack' | 'heavy' | 'dodge'; at: number; move: Point };
@@ -55,6 +59,13 @@ export type Foe = Point & { radius: number };
 
 export interface Player extends Point {
   id: PlayerId;
+  kind: FighterKind;
+  radius: number;
+  speedScale: number;
+  /** Sisa jeda tiap skill, skill yang sedang dirapal, dan tombol skill yang antre. */
+  cooldowns: [number, number, number];
+  skill: SkillId;
+  wanted: { skill: SkillId; at: number } | null;
   facing: number;
   hp: number;
   stamina: number;
@@ -102,6 +113,7 @@ export interface Boss extends Point {
 
 export type EventName =
   | 'roll' | 'backstep' | 'swing' | 'hit' | 'perfect' | 'evade' | 'parry' | 'block' | 'guardbreak'
+  | 'cast' | 'flame' | 'arena' | 'army' | 'bones'
   | 'hurt' | 'early' | 'late' | 'nostamina' | 'windup' | 'strike' | 'stagger' | 'enrage' | 'death' | 'win';
 
 export interface EventData {
@@ -130,6 +142,19 @@ export interface Duel extends Bout {
   /** Siapa yang paling lambat selama `slow`. */
   slowed: PlayerId;
   result: PlayerId | 'draw' | null;
+  /** Lingkaran duel kehormatan; dua-duanya ga bisa keluar selama `left` belum habis. */
+  arena: (Point & { radius: number; left: number }) | null;
+  army: Skeleton[];
+}
+
+export interface Skeleton extends Point {
+  id: number;
+  owner: PlayerId;
+  facing: number;
+  state: 'rise' | 'walk' | 'windup' | 'recover' | 'dead';
+  time: number;
+  age: number;
+  strikes: number;
 }
 
 export interface World extends Bout {

@@ -114,6 +114,22 @@ export const DUEL = {
   breakStun: 0.8,
 };
 
+// Raja Berkuda: lebih besar dan lebih cepat, punya tiga skill. Cuma ada di duel.
+export const RIDER = {
+  radius: 0.7,
+  speedScale: 1.2,
+  // Urutannya skill 1, skill 2, ultimate. `release` = saat efeknya keluar.
+  skills: [
+    { cooldown: 6, ready: 0, release: 0.45, duration: 0.9 },
+    { cooldown: 16, ready: 0, release: 0.5, duration: 0.85 },
+    { cooldown: 40, ready: 15, release: 0.9, duration: 1.4 },
+  ],
+  flame: { damage: 30, range: 4.5, arc: 120 },
+  honor: { radius: 4.5, reach: 9, time: 7 },
+  ultimate: { radius: 6.5, time: 9 },
+  army: { count: 5, rise: 0.7, speed: 3.4, reach: 1.3, windup: 0.5, recover: 0.5, damage: 7, stun: 0.25, strikes: 2, life: 8, fade: 0.8 },
+};
+
 // windup = telegraf, active = saat kena, recovery = celah buat menyerang balik.
 // parry = sapuan yang bisa ditangkis pas; hantaman dan ledakan cuma bisa ditahan.
 export const BOSS_ATTACKS: Record<AttackName, BossAttack> = {

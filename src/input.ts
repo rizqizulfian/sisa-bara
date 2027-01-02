@@ -1,3 +1,5 @@
+import type { SkillId } from './sim/types.ts';
+
 const DEAD_ZONE = 0.22;
 
 export type Tap = 'lock' | 'retry' | 'confirm' | 'pause' | 'panel' | 'mute' | 'switch';
@@ -10,8 +12,9 @@ export interface Controls {
   heavy: boolean;
   sprint: boolean;
   guard: boolean;
+  skill?: SkillId;
 }
-type Keys = Record<'left' | 'right' | 'up' | 'down' | 'dodge' | 'attack' | 'heavy' | 'sprint' | 'guard', string[]>;
+type Keys = Record<'left' | 'right' | 'up' | 'down' | 'dodge' | 'attack' | 'heavy' | 'sprint' | 'guard', string[]> & { skills?: [string[], string[], string[]] };
 
 const WASD = { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'] };
 const ARROWS = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'] };
@@ -21,8 +24,9 @@ const SOLO: Keys = {
 };
 // Berbagi satu keyboard. Numpad jadi pilihan kedua buat Pemain 2, kalau ada.
 const DUEL: [Keys, Keys] = [
-  { ...WASD, dodge: ['Space'], attack: ['KeyF'], heavy: ['KeyG'], sprint: ['ShiftLeft'], guard: ['KeyH'] },
-  { ...ARROWS, dodge: ['KeyI', 'Numpad0'], attack: ['KeyK', 'Numpad1'], heavy: ['KeyL', 'Numpad2'], sprint: ['ShiftRight'], guard: ['KeyJ', 'Numpad3'] },
+  { ...WASD, dodge: ['Space'], attack: ['KeyF'], heavy: ['KeyG'], sprint: ['ShiftLeft'], guard: ['KeyH'], skills: [['KeyC'], ['KeyV'], ['KeyB']] },
+  { ...ARROWS, dodge: ['KeyI', 'Numpad0'], attack: ['KeyK', 'Numpad1'], heavy: ['KeyL', 'Numpad2'], sprint: ['ShiftRight'], guard: ['KeyJ', 'Numpad3'],
+    skills: [['KeyU', 'Numpad4'], ['KeyO', 'Numpad5'], ['KeyP', 'Numpad6']] },
 ];
 const MENU: Record<string, Tap | undefined> = {
   KeyQ: 'lock', Tab: 'lock', Mouse1: 'lock', KeyR: 'retry', Enter: 'confirm', Escape: 'pause', KeyT: 'panel', KeyM: 'mute',
@@ -59,9 +63,11 @@ export function createInput(canvas: HTMLCanvasElement) {
   });
 
   function fromKeys(keys: Keys): Controls {
-    const down = (name: keyof Keys) => keys[name].some((code) => held.has(code));
-    const tapped = (name: keyof Keys) => keys[name].some((code) => struck.has(code));
+    const down = (name: Exclude<keyof Keys, 'skills'>) => keys[name].some((code) => held.has(code));
+    const tapped = (name: Exclude<keyof Keys, 'skills'>) => keys[name].some((code) => struck.has(code));
+    const skill = keys.skills?.findIndex((codes) => codes.some((code) => struck.has(code))) ?? -1;
     return {
+      skill: skill < 0 ? undefined : (skill as SkillId),
       x: Number(down('right')) - Number(down('left')),
       y: Number(down('up')) - Number(down('down')),
       dodge: tapped('dodge'), attack: tapped('attack'), heavy: tapped('heavy'),
@@ -83,6 +89,9 @@ export function createInput(canvas: HTMLCanvasElement) {
     player.heavy ||= tapped(7) || tapped(3);
     player.sprint ||= down[10];
     player.guard ||= down[4];
+    if (tapped(6)) player.skill = 0;
+    if (tapped(0)) player.skill = 1;
+    if (tapped(8)) player.skill = 2;
     if (tapped(11)) taps.add('lock');
     if (tapped(0)) taps.add('confirm');
     if (tapped(9)) taps.add('pause');

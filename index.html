@@ -17,11 +17,13 @@
       <p class="name">Player 1 <b id="wins-1">0</b></p>
       <div class="bar hp"><i id="hp-lag"></i><b id="hp"></b></div>
       <div class="bar stamina"><b id="stamina"></b></div>
+      <div class="skills" id="skills-1" hidden><i data-key="C">C</i><i data-key="V">V</i><i data-key="B">B</i></div>
     </div>
     <div class="vitals second" id="vitals-2" hidden>
       <p class="name">Player 2 <b id="wins-2">0</b></p>
       <div class="bar hp"><i id="hp-lag-2"></i><b id="hp-2"></b></div>
       <div class="bar stamina"><b id="stamina-2"></b></div>
+      <div class="skills" id="skills-2" hidden><i data-key="U">U</i><i data-key="O">O</i><i data-key="P">P</i></div>
     </div>
     <div class="boss" id="boss">
       <span>Penjaga Abu</span>
@@ -59,8 +61,14 @@
         <tr><th scope="row">serangan berat</th><td><kbd>G</kbd></td><td><kbd>L</kbd></td></tr>
         <tr><th scope="row">perisai, pas = tangkis</th><td><kbd>H</kbd></td><td><kbd>J</kbd></td></tr>
         <tr><th scope="row">lari</th><td><kbd>Shift kiri</kbd></td><td><kbd>Shift kanan</kbd></td></tr>
+        <tr><th scope="row">skill 1 / 2 / ultimate</th><td><kbd>C</kbd><kbd>V</kbd><kbd>B</kbd></td><td><kbd>U</kbd><kbd>O</kbd><kbd>P</kbd></td></tr>
       </tbody>
     </table>
+    <p id="rider-help" hidden>Skill cuma punya Raja Berkuda: tebasan api, duel kehormatan, dan pasukan tengkorak.</p>
+    <div class="actions" id="picks" hidden>
+      <button id="pick-1" type="button">Player 1: Pengembara</button>
+      <button id="pick-2" type="button">Player 2: Pengembara</button>
+    </div>
     <div class="actions">
       <button id="start" type="button">Lawan boss</button>
       <button id="other" type="button">Duel 2 pemain</button>

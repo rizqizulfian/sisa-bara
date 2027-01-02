@@ -1,7 +1,8 @@
 // Tubuh si Pengembara: gerak, roll, serangan, dan perisai. Dipakai lawan boss (world.ts)
 // maupun duel (duel.ts). Siapa kena siapa diputuskan di sana.
+import { RIDER } from './tuning.ts';
 import type {
-  Aim, Bout, Buffered, CutName, DodgeState, EventData, EventName, Foe, FreeState, Input, MoveName, Player, PlayerId, PlayerState, Point, Tuning,
+  Aim, Bout, Buffered, CutName, DodgeState, EventData, EventName, FighterKind, Foe, FreeState, Input, MoveName, Player, PlayerId, PlayerState, Point, Tuning,
 } from './types.ts';
 
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -21,9 +22,15 @@ const CUTS: Record<Aim, Record<'attack' | 'attack2' | 'attack3', CutName>> = {
 type AttackKind = Exclude<Buffered['kind'], 'dodge'>;
 const hasDirection = (move: Point) => Math.hypot(move.x, move.z) > 0.2;
 
-export function createFighter(tuning: Tuning, id: PlayerId, x: number, z: number, facing: number): Player {
+export function createFighter(tuning: Tuning, id: PlayerId, x: number, z: number, facing: number, kind: FighterKind = 'wanderer'): Player {
+  const rider = kind === 'rider';
   return {
-    id, x, z, facing,
+    id, x, z, facing, kind,
+    radius: rider ? RIDER.radius : tuning.player.radius,
+    speedScale: rider ? RIDER.speedScale : 1,
+    cooldowns: [RIDER.skills[0].ready, RIDER.skills[1].ready, RIDER.skills[2].ready],
+    skill: 0,
+    wanted: null,
     hp: tuning.player.hp,
     stamina: tuning.player.stamina,
     regenWait: 0,
@@ -205,7 +212,7 @@ export function updateFighter(world: Bout, p: Player, foe: Foe, input: Input, dt
   if (isDodge(p.state)) {
     const move = t[p.state];
     const travel = move.distance * (eased(p.time / move.duration, move.ease) - eased(before / move.duration, move.ease));
-    moveActor(world, p, p.dirX * travel, p.dirZ * travel, t.player.radius);
+    moveActor(world, p, p.dirX * travel, p.dirZ * travel, p.radius);
     if (p.time >= move.duration || (p.time >= move.cancelMove && (moving || guarding))) {
       p.dodgeEndAt = world.clock;
       setState(p, 'idle');
@@ -216,10 +223,10 @@ export function updateFighter(world: Bout, p: Player, foe: Foe, input: Input, dt
     let travel = move.lunge * (eased((p.time - move.lungeStart) / span, 2) - eased((before - move.lungeStart) / span, 2));
     // Terjangan berhenti di badan lawan, tapi cuma kalau memang mengarah ke sana.
     if (Math.abs(angleDiff(Math.atan2(foe.x - p.x, foe.z - p.z), p.facing)) < Math.PI / 2) {
-      const gap = Math.hypot(foe.x - p.x, foe.z - p.z) - foe.radius - t.player.radius;
+      const gap = Math.hypot(foe.x - p.x, foe.z - p.z) - foe.radius - p.radius;
       travel = Math.min(travel, Math.max(0, gap));
     }
-    moveActor(world, p, Math.sin(p.facing) * travel, Math.cos(p.facing) * travel, t.player.radius);
+    moveActor(world, p, Math.sin(p.facing) * travel, Math.cos(p.facing) * travel, p.radius);
     cutting = !p.hitDone && p.time >= move.activeStart && before < move.activeEnd;
     if (p.time >= move.duration || (p.time >= move.cancelMove && moving) || (p.time >= move.cancelGuard && guarding)) {
       p.attackEndAt = world.clock;
@@ -228,8 +235,10 @@ export function updateFighter(world: Bout, p: Player, foe: Foe, input: Input, dt
   } else if (p.state === 'hurt') {
     const { knockback, knockTime } = t.hurt;
     const travel = knockback * (eased(p.time / knockTime, 2) - eased(before / knockTime, 2));
-    moveActor(world, p, p.dirX * travel, p.dirZ * travel, t.player.radius);
+    moveActor(world, p, p.dirX * travel, p.dirZ * travel, p.radius);
     if (p.time >= p.stun) setState(p, 'idle');
+  } else if (p.state === 'cast') {
+    // Efek dan selesainya rapalan diurus duel.ts.
   } else if (guarding) {
     if (p.state !== 'guard') {
       setState(p, 'guard');
@@ -238,8 +247,8 @@ export function updateFighter(world: Bout, p: Player, foe: Foe, input: Input, dt
     p.guardAt = world.clock;
     if (moving) {
       const length = Math.max(1, Math.hypot(input.move.x, input.move.z));
-      const speed = t.guard.moveSpeed;
-      moveActor(world, p, (input.move.x / length) * speed * dt, (input.move.z / length) * speed * dt, t.player.radius);
+      const speed = t.guard.moveSpeed * p.speedScale;
+      moveActor(world, p, (input.move.x / length) * speed * dt, (input.move.z / length) * speed * dt, p.radius);
       p.speed = speed;
     }
     const want = input.lock ? Math.atan2(foe.x - p.x, foe.z - p.z) : moving ? Math.atan2(input.move.x, input.move.z) : p.facing;
@@ -247,12 +256,12 @@ export function updateFighter(world: Bout, p: Player, foe: Foe, input: Input, dt
   } else {
     if (moving) {
       const sprinting = input.sprint && p.stamina > 0 && !p.exhausted;
-      const speed = sprinting ? t.player.sprintSpeed : t.player.runSpeed;
+      const speed = (sprinting ? t.player.sprintSpeed : t.player.runSpeed) * p.speedScale;
       const raw = Math.hypot(input.move.x, input.move.z);
       const length = Math.max(1, raw);
       const mx = input.move.x / length;
       const mz = input.move.z / length;
-      moveActor(world, p, mx * speed * dt, mz * speed * dt, t.player.radius);
+      moveActor(world, p, mx * speed * dt, mz * speed * dt, p.radius);
       const want = input.lock && !sprinting ? Math.atan2(foe.x - p.x, foe.z - p.z) : Math.atan2(mx, mz);
       p.facing += angleDiff(want, p.facing) * Math.min(1, dt * 16);
       p.speed = speed * Math.min(1, raw); // stik miring sedikit = jalan pelan
@@ -278,7 +287,7 @@ export function updateFighter(world: Bout, p: Player, foe: Foe, input: Input, dt
 /** Apakah tebasan `p` sampai ke badan di titik `at`. */
 export function reaches({ tuning }: Bout, p: Player, at: Point, radius: number): boolean {
   const move = tuning[p.move];
-  if (Math.hypot(at.x - p.x, at.z - p.z) > move.range + radius) return false;
+  if (Math.hypot(at.x - p.x, at.z - p.z) > move.range + (p.radius - tuning.player.radius) + radius) return false;
   return Math.abs(angleDiff(Math.atan2(at.x - p.x, at.z - p.z), p.facing)) <= (move.arc * Math.PI) / 360;
 }
 

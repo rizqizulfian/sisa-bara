@@ -47,6 +47,17 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; transition
 .second .bar b, .second .bar i { left: auto; right: 0; }
 .second .hp b { background: #2f6fae; }
 
+#rider-help { color: #b8b1a4; }
+#pick-1 { color: var(--one); }
+#pick-2 { color: var(--two); }
+.skills { display: flex; gap: 6px; }
+.second .skills { flex-direction: row-reverse; }
+.skills i {
+  width: 30px; height: 30px; display: grid; place-items: center; background: #000a; border: 1px solid #ffffff26;
+  color: #8d877c; font: normal 12px ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums;
+}
+.skills i.ready { color: #ffd54a; border-color: #ffd54a; }
+
 .tag {
   position: fixed; top: -22px; left: -14px; width: 28px; text-align: center; pointer-events: none;
   letter-spacing: .06em; text-shadow: 0 1px 3px #000, 0 0 6px #000;
