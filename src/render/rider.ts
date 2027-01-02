@@ -29,17 +29,17 @@ const rod = (top: number, bottom: number, h: number) => new THREE.CylinderGeomet
 /** Lambang merah di jubah: mata dengan pupil. */
 function crest() {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 192;
+  canvas.width = 192;
+  canvas.height = 128;
   const g = canvas.getContext('2d')!;
   g.fillStyle = '#e8c81e';
-  g.fillRect(0, 0, 128, 192);
+  g.fillRect(0, 0, 192, 128);
   g.fillStyle = '#c0392b';
   g.beginPath();
-  g.ellipse(64, 104, 40, 24, 0, 0, Math.PI * 2);
+  g.ellipse(112, 64, 38, 24, 0, 0, Math.PI * 2);
   g.fill();
   g.fillStyle = '#e8c81e';
-  g.fillRect(58, 86, 12, 36);
+  g.fillRect(106, 46, 12, 36);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   return map;
@@ -152,17 +152,14 @@ export function createRider(cloak: number, trim: number) {
   const rein = joint(chest, 0.22, 0.4, 0);
   add(rein, box(0.08, 0.08, 0.4), m.armor, 0, -0.06, 0.18).rotation.x = 0.35;
 
-  const clothGeometry = new THREE.PlaneGeometry(0.62, 1.25, 4, 8).translate(0, -0.625, 0);
+  // Jubah seperti di gambar: lembaran tegak dari bahu, melebar ke belakang, ujungnya bergerigi.
+  const clothGeometry = new THREE.PlaneGeometry(1, 1, 10, 4);
   const cloth = new THREE.Mesh(clothGeometry, m.cloak);
-  cloth.position.set(0, 0.46, -0.18);
+  cloth.position.set(0, 0.42, -0.17);
   cloth.castShadow = true;
-  // Ujungnya melebar dan bergerigi seperti di gambar.
+  cloth.frustumCulled = false;
+  // (u, v): u = 0 di bahu sampai 1 di ujung, v = -0.5 bawah sampai 0.5 atas.
   const rest = Float32Array.from(clothGeometry.attributes.position.array);
-  for (let i = 0; i < rest.length; i += 3) {
-    const down = -rest[i + 1] / 1.25;
-    rest[i] *= 0.6 + down * 0.7;
-    if (down > 0.99) rest[i + 1] += (i / 3) % 2 ? 0.14 : 0;
-  }
   chest.add(cloth);
 
   batchJoints(root, [blade, cloth]);
@@ -284,13 +281,13 @@ export function createRider(cloak: number, trim: number) {
 
     const { position } = clothGeometry.attributes;
     for (let i = 0; i < position.count; i++) {
-      const x = rest[i * 3];
-      const y = rest[i * 3 + 1];
-      const down = clamp01(-y / 1.25);
-      // Berkibar ke belakang; makin kencang larinya makin rata.
-      const angle = 0.75 + run * 0.65;
-      const wave = Math.sin(clock * (5 + run * 6) - down * 6 + x * 5) * 0.09 * down;
-      position.setXYZ(i, x, y * Math.cos(angle), y * Math.sin(angle) + wave);
+      const u = rest[i * 3] + 0.5;
+      const v = rest[i * 3 + 1];
+      const jag = u > 0.99 && Math.round((v + 0.5) * 4) % 2 ? 0.16 : 0;
+      // Diam: agak terangkat seperti di gambar. Lari: makin rata dan makin berkibar.
+      const rise = 0.6 - run * 0.25;
+      const wave = Math.sin(clock * (5 + run * 6) - u * 7 + v * 3) * (0.07 + run * 0.06) * u;
+      position.setXYZ(i, wave + u * 0.12, u * rise + v * (0.14 + u * 0.55), -u * 1.15 + jag);
     }
     position.needsUpdate = true;
     clothGeometry.computeVertexNormals();
