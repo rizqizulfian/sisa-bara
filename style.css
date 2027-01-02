@@ -2,6 +2,8 @@
 [hidden] { display: none !important; }
 
 body {
+  --one: #f0a184;
+  --two: #8cc4f2;
   overflow: hidden;
   background: #14171d;
   color: #ece6da;
@@ -33,6 +35,24 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; transition
 .hp b { background: #b1372f; }
 .stamina { width: 220px; }
 .stamina b { background: #4f9460; }
+.name { display: none; letter-spacing: .08em; text-shadow: 0 1px 3px #000; }
+.duel .name { display: flex; gap: 10px; color: var(--one); }
+.name b { font-weight: 400; color: #ece6da; font-variant-numeric: tabular-nums; }
+.duel .vitals { width: min(320px, 42vw); }
+.duel .hp { width: 100%; }
+.duel .stamina { width: 78%; }
+/* Pemain 2 dicerminkan: batangnya habis ke arah tepi layar. */
+.vitals.second { left: auto; right: 24px; justify-items: end; }
+.second .name { flex-direction: row-reverse; color: var(--two); }
+.second .bar b, .second .bar i { left: auto; right: 0; }
+.second .hp b { background: #2f6fae; }
+
+.tag {
+  position: fixed; top: -22px; left: -14px; width: 28px; text-align: center; pointer-events: none;
+  letter-spacing: .06em; text-shadow: 0 1px 3px #000, 0 0 6px #000;
+}
+#tag-1 { color: var(--one); }
+#tag-2 { color: var(--two); }
 
 .boss { position: fixed; bottom: 34px; left: 50%; translate: -50%; width: min(680px, 80vw); }
 .boss span { display: block; margin-bottom: 4px; letter-spacing: .08em; text-shadow: 0 1px 3px #000; }
@@ -43,10 +63,12 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; transition
   background: #fff6ea; box-shadow: 0 0 0 2px #0008, 0 0 8px #ffd98a; pointer-events: none;
 }
 
-#call {
+.call {
   position: fixed; top: 24%; width: 100%; text-align: center; pointer-events: none;
   font-size: 24px; letter-spacing: .22em; text-shadow: 0 2px 8px #000; opacity: 0;
 }
+#call-1, #call-2 { width: 50%; }
+#call-2 { left: 50%; }
 
 #overlay {
   position: fixed; inset: 0; display: flex; flex-direction: column; gap: 18px;
@@ -67,6 +89,12 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; transition
 #controls { display: grid; gap: 4px; text-align: left; }
 #controls div { display: grid; grid-template-columns: 170px 190px; gap: 16px; }
 #controls dd { color: #b8b1a4; }
+#duel-controls { border-spacing: 24px 5px; text-align: left; }
+#duel-controls th { font-weight: 400; }
+#duel-controls tbody th { color: #b8b1a4; }
+#duel-controls thead th:nth-child(2) { color: var(--one); }
+#duel-controls thead th:nth-child(3) { color: var(--two); }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 
 kbd {
   display: inline-block; min-width: 22px; margin-right: 3px; padding: 0 5px;

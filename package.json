@@ -6,7 +6,7 @@
     "start": "vite",
     "build": "vite build",
     "typecheck": "tsc",
-    "test": "node --test test/sim.test.ts"
+    "test": "node --test test/sim.test.ts test/duel.test.ts"
   },
   "dependencies": {
     "three": "^0.188.0"

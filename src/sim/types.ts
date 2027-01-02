@@ -49,7 +49,12 @@ export interface Input {
 
 export type Buffered = { kind: 'attack' | 'heavy' | 'dodge'; at: number; move: Point };
 
+export type PlayerId = 0 | 1;
+/** Yang dihadapi seorang pemain: boss atau pemain lain. */
+export type Foe = Point & { radius: number };
+
 export interface Player extends Point {
+  id: PlayerId;
   facing: number;
   hp: number;
   stamina: number;
@@ -70,6 +75,12 @@ export interface Player extends Point {
   dodgeEndAt: number;
   guardAt: number;
   parryArmed: boolean;
+  /** Lama terhuyung dari pukulan terakhir, dan pukulan keberapa dalam rentetannya. */
+  stun: number;
+  chain: number;
+  /** Ayunan ini sudah sempat ditembus i-frame lawan. */
+  evaded: boolean;
+  hitAt: number;
   exhausted: boolean;
 }
 
@@ -94,6 +105,8 @@ export type EventName =
   | 'hurt' | 'early' | 'late' | 'nostamina' | 'windup' | 'strike' | 'stagger' | 'enrage' | 'death' | 'win';
 
 export interface EventData {
+  /** Pemain yang mengalaminya. */
+  who?: PlayerId;
   move?: MoveName;
   rollAttack?: boolean;
   attack?: AttackName;
@@ -103,15 +116,25 @@ export interface EventData {
 }
 export type GameEvent = EventData & { type: EventName };
 
-export interface World {
+/** Bagian yang sama di lawan boss dan duel. */
+export interface Bout {
   tuning: Tuning;
-  random: () => number;
   clock: number;
   stop: number;
   slow: number;
-  result: 'won' | 'lost' | null;
   events: GameEvent[];
-  lastHitAt: number;
+}
+
+export interface Duel extends Bout {
+  fighters: [Player, Player];
+  /** Siapa yang paling lambat selama `slow`. */
+  slowed: PlayerId;
+  result: PlayerId | 'draw' | null;
+}
+
+export interface World extends Bout {
+  random: () => number;
+  result: 'won' | 'lost' | null;
   player: Player;
   boss: Boss;
 }

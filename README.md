@@ -1,7 +1,7 @@
 # Sisa Bara
 
 MVP game soulslike 3D di browser. Satu arena, satu boss (Penjaga Abu), fokusnya
-di dodge roll yang enak dipakai. Semua karakter, suara, dan arena dibuat dari
+di dodge roll yang enak dipakai. Ada juga duel dua pemain di satu layar. Semua karakter, suara, dan arena dibuat dari
 kode, ga ada aset pihak ketiga selain Three.js (MIT). Dibangun dengan Vite dan TypeScript.
 
 ## Main
@@ -14,6 +14,8 @@ Atau di laptop sendiri:
     npm start
 
 Buka http://127.0.0.1:5173. Halamannya ikut berubah begitu kode disimpan.
+
+Tombol lawan boss:
 
 | Tombol | Aksi |
 | --- | --- |
@@ -31,6 +33,26 @@ Buka http://127.0.0.1:5173. Halamannya ikut berubah begitu kode disimpan.
 
 Gamepad juga bisa: B roll, RB/X serang, RT/Y berat, LB perisai/tangkis,
 L3 lari, R3 lock-on.
+
+## Duel 2 pemain
+
+Pilih "Duel 2 pemain" di layar judul. Berdua di satu layar; selalu lock-on ke lawan.
+
+| Aksi | Player 1 | Player 2 |
+| --- | --- | --- |
+| gerak | WASD | panah |
+| roll | Space | I (atau numpad 0) |
+| serang | F | K (atau numpad 1) |
+| serangan berat | G | L (atau numpad 2) |
+| perisai / tangkis | H | J (atau numpad 3) |
+| lari | Shift kiri | Shift kanan |
+
+Satu gamepad dipegang Player 2, dua gamepad satu-satu. Banyak keyboard cuma bisa
+membaca beberapa tombol sekaligus, jadi gamepad lebih enak.
+
+- Tebasan ringan bisa ditangkis, yang ditangkis terbuka sebentar. Serangan berat ga bisa.
+- Kena beruntun bisa diputus dengan roll; setelah tiga kali, kebal sampai berdiri lagi.
+- Nyawa dan angka khusus duel ada di `DUEL` di `src/sim/tuning.ts`.
 
 ## Apa yang bikin roll-nya enak
 
@@ -66,6 +88,7 @@ panel `T` selagi main. Di panel itu juga ada mode ringan kalau gamenya terasa be
 ## Struktur
 
 - `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
+  (`fighter.ts` = gerak si Pengembara, `world.ts` = lawan boss, `duel.ts` = dua pemain)
 - `src/render/` arena, karakter, efek. `post.ts` = jalur gambar (pantulan air, cahaya di kabut, motion blur, color grade), `light.ts` = bayangan lembut dan cahaya tembus kain, `particles.ts` = semua butiran
   (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.ts`)
 - `src/music.ts` musik adaptif: tema judul, lagu boss, lapisan amarah

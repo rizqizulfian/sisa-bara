@@ -14,14 +14,24 @@
 
   <div id="hud" hidden>
     <div class="vitals">
+      <p class="name">Player 1 <b id="wins-1">0</b></p>
       <div class="bar hp"><i id="hp-lag"></i><b id="hp"></b></div>
       <div class="bar stamina"><b id="stamina"></b></div>
     </div>
-    <div class="boss">
+    <div class="vitals second" id="vitals-2" hidden>
+      <p class="name">Player 2 <b id="wins-2">0</b></p>
+      <div class="bar hp"><i id="hp-lag-2"></i><b id="hp-2"></b></div>
+      <div class="bar stamina"><b id="stamina-2"></b></div>
+    </div>
+    <div class="boss" id="boss">
       <span>Penjaga Abu</span>
       <div class="bar"><i id="boss-lag"></i><b id="boss-hp"></b></div>
     </div>
-    <div id="call" role="status"></div>
+    <div id="call" class="call" role="status"></div>
+    <div id="call-1" class="call" role="status"></div>
+    <div id="call-2" class="call" role="status"></div>
+    <span id="tag-1" class="tag" hidden>P1</span>
+    <span id="tag-2" class="tag" hidden>P2</span>
     <i id="lockon" hidden></i>
   </div>
 
@@ -40,7 +50,21 @@
       <div><dt><kbd>M</kbd></dt><dd>musik nyala/mati</dd></div>
       <div><dt><kbd>Esc</kbd></dt><dd>jeda</dd></div>
     </dl>
-    <button id="start" type="button">Mulai</button>
+    <table id="duel-controls" hidden>
+      <thead><tr><td></td><th scope="col">Player 1</th><th scope="col">Player 2</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">gerak</th><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></td></tr>
+        <tr><th scope="row">roll</th><td><kbd>Space</kbd></td><td><kbd>I</kbd></td></tr>
+        <tr><th scope="row">serang</th><td><kbd>F</kbd></td><td><kbd>K</kbd></td></tr>
+        <tr><th scope="row">serangan berat</th><td><kbd>G</kbd></td><td><kbd>L</kbd></td></tr>
+        <tr><th scope="row">perisai, pas = tangkis</th><td><kbd>H</kbd></td><td><kbd>J</kbd></td></tr>
+        <tr><th scope="row">lari</th><td><kbd>Shift kiri</kbd></td><td><kbd>Shift kanan</kbd></td></tr>
+      </tbody>
+    </table>
+    <div class="actions">
+      <button id="start" type="button">Lawan boss</button>
+      <button id="other" type="button">Duel 2 pemain</button>
+    </div>
   </section>
 
   <aside id="panel" hidden>

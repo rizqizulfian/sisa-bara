@@ -6,9 +6,11 @@ import { createCloth } from './cloth.ts';
 import { createAttacks } from './hero-attacks.ts';
 import { HIP, chasePose, clamp, clamp01, clonePose, outQuad, smooth, vec } from './hero-math.ts';
 import type { HeroPose } from './hero-math.ts';
+import type { Livery } from './hero-model.ts';
 import { buildArm, buildHead, buildHips, buildLeg, buildShield, buildSword, buildTorso, group, palette } from './hero-model.ts';
 import { createBlow, createGait, guardJolt, hurtPose, takeBlow } from './hero-motion.ts';
-import type { AttackName, Boss, Player, Tuning } from '../sim/types.ts';
+import type { BlowName } from './hero-motion.ts';
+import type { Player, Point, Tuning } from '../sim/types.ts';
 
 const SIZE = 1.12;
 const DOWN = vec(0, -1, 0);
@@ -46,8 +48,8 @@ function orient(node: THREE.Object3D, forward: THREE.Vector3, up: THREE.Vector3)
   node.quaternion.setFromRotationMatrix(m.makeBasis(x, y, z));
 }
 
-export function createHero() {
-  const m = palette();
+export function createHero(livery: Livery = 'ember') {
+  const m = palette(livery);
   const root = new THREE.Group();
   root.scale.setScalar(SIZE);
   const tumble = group(root, 0, HIP, 0);
@@ -63,7 +65,7 @@ export function createHero() {
   const { sword, blade } = buildSword(arms[0].hand, m);
   const shield = buildShield(chest, m);
 
-  const glow = new THREE.PointLight(0xff8a3c, 0.28, 2.2, 2);
+  const glow = new THREE.PointLight(m.light, 0.28, 2.2, 2);
   glow.position.set(0, 0.02, 0.62);
   chest.add(glow);
   const fill = new THREE.PointLight(0xbcd4ff, 4.2, 4, 2);
@@ -132,7 +134,7 @@ export function createHero() {
     want.angry = 0.5;
   }
 
-  function pose(p: Player, tuning: Tuning, dt: number, boss: Boss) {
+  function pose(p: Player, tuning: Tuning, dt: number, foe: Point & { state: string }) {
     clock += dt;
     const moved = Math.hypot(p.x - last.x, p.z - last.z);
     const teleported = moved > 2;
@@ -148,9 +150,9 @@ export function createHero() {
 
     rest();
     let rate = 16;
-    const toBoss = boss ? Math.atan2(boss.x - p.x, boss.z - p.z) - p.facing : 0;
-    const bearing = Math.atan2(Math.sin(toBoss), Math.cos(toBoss));
-    const watching = boss && boss.state !== 'dead' && Math.abs(bearing) < 2;
+    const toFoe = Math.atan2(foe.x - p.x, foe.z - p.z) - p.facing;
+    const bearing = Math.atan2(Math.sin(toFoe), Math.cos(toFoe));
+    const watching = foe.state !== 'dead' && Math.abs(bearing) < 2;
 
     if (p.state === 'run') rate = gait.stroll(want, dt);
     else if (p.state === 'attack') {
@@ -201,7 +203,7 @@ export function createHero() {
       want.lean = 0.3 * hop;
       want.look = 0;
     } else if (p.state === 'hurt') {
-      hurtPose(want, p, tuning, blow);
+      hurtPose(want, p, blow);
       rate = 30;
     } else if (p.state === 'dead') {
       // Jatuh berlutut dulu, baru rebah.
@@ -219,7 +221,7 @@ export function createHero() {
       tumble.rotation.x = 1.4 * fall;
       tumble.position.y = HIP - 0.34 * fall;
     } else if (watching) {
-      // Siaga: waspada ke arah boss.
+      // Siaga: waspada ke arah lawan.
       want.look = clamp(bearing, -0.8, 0.8);
       want.angry = 0.35;
     }
@@ -262,7 +264,8 @@ export function createHero() {
 
     // Bara di celah helm: menyala saat bertarung, padam saat tumbang.
     const heat = p.state === 'dead' ? 1 - clamp01(p.time / 1.2) : 0.45 + now.angry * 0.55 + Math.sin(clock * 5.3) * 0.05;
-    m.eye.color.setRGB(1.5 * heat, 0.5 * heat, 0.13 * heat);
+    const [r, g, b] = m.eyeGlow;
+    m.eye.color.setRGB(r * heat, g * heat, b * heat);
 
     const { shoulder, target, pole, up, hip } = scratch;
     for (const arm of arms) {
@@ -307,13 +310,13 @@ export function createHero() {
   }
 
   /** Kena telak. (dirX, dirZ) = dari penyerang ke pemain, di ruang dunia. */
-  function hit(dirX: number, dirZ: number, facing: number, attack: AttackName | null) {
+  function hit(dirX: number, dirZ: number, facing: number, attack: BlowName | null) {
     takeBlow(blow, dirX, dirZ, facing, attack, false);
     jolt = 0.5;
   }
 
   /** Tertahan perisai; `broken` kalau perisainya jebol. */
-  function guardHit(dirX: number, dirZ: number, facing: number, attack: AttackName | null, broken: boolean) {
+  function guardHit(dirX: number, dirZ: number, facing: number, attack: BlowName | null, broken: boolean) {
     takeBlow(blow, dirX, dirZ, facing, attack, broken);
     recoil = 1;
     jolt = 0.4;

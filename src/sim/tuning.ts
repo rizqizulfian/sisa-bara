@@ -104,6 +104,16 @@ export const TUNING = {
   arena: { radius: 14 },
 };
 
+// Duel dua pemain: semua gerakan sama dengan di atas, cuma ini yang beda.
+export const DUEL = {
+  hp: 180,
+  start: 3, // jarak mulai dari tengah arena
+  hurtCancelRoll: 0.22, // lebih cepat dari tebasan kombo berikutnya, jadi rentetan bisa diputus dengan roll
+  maxChain: 3, // setelah kena beruntun sebanyak ini, kebal sampai berdiri lagi
+  parryStun: 0.9,
+  breakStun: 0.8,
+};
+
 // windup = telegraf, active = saat kena, recovery = celah buat menyerang balik.
 // parry = sapuan yang bisa ditangkis pas; hantaman dan ledakan cuma bisa ditahan.
 export const BOSS_ATTACKS: Record<AttackName, BossAttack> = {

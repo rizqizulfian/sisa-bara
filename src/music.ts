@@ -1,12 +1,17 @@
 // Musik adaptif, disusun dan disintesis di tempat: ga ada file aset.
 // Punya AudioContext sendiri, terpisah dari efek suara di audio.ts.
-import type { World } from './sim/types.ts';
 
 const STORAGE = 'sisa-bara.music.muted.v1';
 const VOLUME = 0.3;
 const LOOKAHEAD = 0.2;
 const TICK = 25;
 
+/** Yang perlu diketahui musik soal pertarungannya. */
+export interface Fight {
+  result: 'won' | 'lost' | null;
+  enraged: boolean;
+  windup: boolean;
+}
 export type GameMode = 'title' | 'play' | 'paused' | 'over';
 type Track = 'title' | 'fight' | 'won' | 'lost';
 
@@ -360,11 +365,11 @@ export function createMusic() {
   });
 
   // Dipanggil tiap frame dari loop utama.
-  function update(mode: GameMode, world: World) {
-    wanted = mode === 'title' ? 'title' : world.result ?? 'fight';
-    enraged = world.boss.enraged;
+  function update(mode: GameMode, fight: Fight) {
+    wanted = mode === 'title' ? 'title' : fight.result ?? 'fight';
+    enraged = fight.enraged;
     paused = mode === 'paused';
-    telegraph = mode === 'play' && world.boss.state === 'windup';
+    telegraph = mode === 'play' && fight.windup;
     applyLevel();
   }
 

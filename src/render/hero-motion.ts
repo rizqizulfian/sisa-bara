@@ -3,7 +3,7 @@
 // `feet` menulis langsung ke `now`: telapak yang menapak dipaku di ruang dunia, jadi tak pernah meluncur.
 import { HIP, clamp, clamp01, lerp, smooth } from './hero-math.ts';
 import type { HeroPose } from './hero-math.ts';
-import type { AttackName, Player, Tuning } from '../sim/types.ts';
+import type { AttackName, CutName, Player } from '../sim/types.ts';
 
 const TAU = Math.PI * 2;
 const SOLE = 0.07; // tinggi pergelangan saat telapak rata
@@ -328,21 +328,35 @@ export function createGait(scale: number) {
   return { track, settle, stroll, prowl, feet, release };
 }
 
-// Seberapa keras tiap serangan, ke mana senjatanya melintas (1 = ke kiri boss), dan seberapa menindih.
-const BLOWS: Record<AttackName, { power: number; side: number; crush: number }> = {
+// Seberapa keras tiap serangan, ke mana senjatanya melintas (1 = ke kiri penyerang), dan seberapa menindih.
+export type BlowName = AttackName | CutName;
+const BLOWS: Record<BlowName, { power: number; side: number; crush: number }> = {
   sweep: { power: 1, side: -1, crush: 0 },
   combo1: { power: 0.85, side: -1, crush: 0 },
   combo2: { power: 1, side: 1, crush: 0 },
   slam: { power: 1.35, side: 0, crush: 1 },
   leap: { power: 1.35, side: 0, crush: 0.7 },
   nova: { power: 1.2, side: 0, crush: 0 },
+  // Pedang Pengembara lain, di duel.
+  left: { power: 0.8, side: 1, crush: 0 },
+  right: { power: 0.8, side: -1, crush: 0 },
+  downLeft: { power: 0.85, side: 1, crush: 0.25 },
+  downRight: { power: 0.85, side: -1, crush: 0.25 },
+  upLeft: { power: 0.9, side: 1, crush: 0 },
+  upRight: { power: 0.85, side: -1, crush: 0 },
+  down: { power: 0.9, side: 0, crush: 0.7 },
+  up: { power: 0.9, side: 0, crush: 0 },
+  thrust: { power: 1.15, side: 0, crush: 0 },
+  turnLeft: { power: 1.15, side: 1, crush: 0 },
+  turnRight: { power: 1.15, side: -1, crush: 0 },
+  cleave: { power: 1.35, side: 0, crush: 1 },
 };
 
 export const createBlow = () => ({ x: 0, z: -1, power: 1, crush: 0, broken: false });
 type Blow = ReturnType<typeof createBlow>;
 
 /** Isi `blow` di ruang badan. (pushX, pushZ) = dari penyerang ke pemain, di dunia. */
-export function takeBlow(blow: Blow, pushX: number, pushZ: number, facing: number, attack: AttackName | null, broken: boolean) {
+export function takeBlow(blow: Blow, pushX: number, pushZ: number, facing: number, attack: BlowName | null, broken: boolean) {
   const { power, side, crush } = BLOWS[attack ?? 'slam'];
   // Sapuan melempar searah lintasan senjata, bukan cuma menjauh dari boss.
   const x = side ? pushX * 0.5 + pushZ * side : pushX;
@@ -358,8 +372,8 @@ export function takeBlow(blow: Blow, pushX: number, pushZ: number, facing: numbe
 }
 
 /** Terhuyung searah pukulan: badan terlempar, kepala menyusul, kaki mengejar, lalu tegak lagi. */
-export function hurtPose(want: HeroPose, p: Player, tuning: Tuning, blow: Blow) {
-  const t = clamp01(p.time / tuning.hurt.duration);
+export function hurtPose(want: HeroPose, p: Player, blow: Blow) {
+  const t = clamp01(p.time / p.stun);
   const { x, z, crush } = blow;
   const k = blow.power * (1 - smooth((t - 0.22) / 0.78));
   const whip = blow.power * Math.sin(Math.PI * clamp01(0.3 + t * 1.15)); // kepala telat dan lebih cepat pulih

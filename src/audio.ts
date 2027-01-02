@@ -2,7 +2,7 @@
 // Tiap efek disusun dari beberapa lapis (badan, serangan, ekor) dengan sedikit acak,
 // lalu lewat gema arena dan limiter.
 import { BOSS_ATTACKS } from './sim/tuning.ts';
-import type { AttackName, BossAttack, EventData, EventName, MoveName, World } from './sim/types.ts';
+import type { AttackName, BossAttack, Bout, EventData, EventName, MoveName, Player } from './sim/types.ts';
 
 type Gait = 'run' | 'sprint' | 'guard';
 /** Isi event dari sim, plus lama ancang-ancang yang sebenarnya. */
@@ -107,9 +107,8 @@ export function createAudio({ context = null, shared = null }: AudioOptions = {}
   let speaker: AudioContext | null = null;
   let ambient: { near(closeness: number): void } | null = null;
   let bossVoice: Pick<Voice, 'out'> | null = null;
-  let lastWorld: World | null = null;
-  let stride = 0;
-  let shuffle = 0;
+  let lastBout: Bout | null = null;
+  const steps = [0, 1].map(() => ({ stride: 0, shuffle: 0 }));
 
   function unlock() {
     if (!ctx) {
@@ -691,27 +690,29 @@ export function createAudio({ context = null, shared = null }: AudioOptions = {}
    * Dipanggil tiap frame: langkah kaki dan jarak ke tepi air.
    * `dt` waktu animasi, supaya irama langkah sama dengan kaki di layar.
    */
-  function update(world: World, dt: number) {
+  function update(bout: Bout, fighters: readonly Player[], dt: number) {
     if (!ctx) return;
-    if (world !== lastWorld) {
+    if (bout !== lastBout) {
       cancelBoss();
-      lastWorld = world;
+      lastBout = bout;
     }
-    const { player: p } = world;
-
     // Makin dekat ke tepi arena, makin jelas airnya.
-    ambient?.near(Math.min(1, Math.hypot(p.x, p.z) / world.tuning.arena.radius) ** 2);
+    ambient?.near(Math.min(1, Math.max(...fighters.map((p) => Math.hypot(p.x, p.z))) / bout.tuning.arena.radius) ** 2);
 
     if (dt <= 0) return;
+    fighters.forEach((p, i) => walk(p, steps[i], dt));
+  }
+
+  function walk(p: Player, gait: { stride: number; shuffle: number }, dt: number) {
     if (p.state === 'run') {
       // Sama dengan gait di render/hero.ts: kaki menapak tiap setengah putaran.
-      const before = Math.floor((stride - Math.PI / 2) / Math.PI);
-      stride += dt * p.speed * 2;
-      if (Math.floor((stride - Math.PI / 2) / Math.PI) > before) footstep(p.speed > 5 ? 'sprint' : 'run');
+      const before = Math.floor((gait.stride - Math.PI / 2) / Math.PI);
+      gait.stride += dt * p.speed * 2;
+      if (Math.floor((gait.stride - Math.PI / 2) / Math.PI) > before) footstep(p.speed > 5 ? 'sprint' : 'run');
     } else if (p.state === 'guard' && p.speed > 0) {
-      shuffle += dt;
-      if (shuffle >= 0.42) {
-        shuffle = 0;
+      gait.shuffle += dt;
+      if (gait.shuffle >= 0.42) {
+        gait.shuffle = 0;
         footstep('guard');
       }
     }

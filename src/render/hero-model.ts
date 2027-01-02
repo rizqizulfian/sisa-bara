@@ -39,8 +39,25 @@ function worn(material: THREE.MeshStandardMaterial) {
   return material;
 }
 
-export function palette() {
+/** `ember` = si Pengembara yang biasa, `frost` = Pemain 2. */
+export type Livery = 'ember' | 'frost';
+
+const DYES = {
+  ember: {
+    mantle: [0x5a2627, 0x0e0404, 0x9a3424], scarf: [0x6b2219, 0x1a0503, 0xa03822], cape: [0x64282a, 0x1c0708, 0x9a3424],
+    emblem: [0x8a4526, 0x1c0702], glow: [0xc2481a, 0xff5410], eye: [1.5, 0.5, 0.13], light: 0xff8a3c,
+  },
+  frost: {
+    mantle: [0x1f4468, 0x040a12, 0x2a6aa8], scarf: [0x1c5480, 0x03101c, 0x2f7ab8], cape: [0x1f4a74, 0x061220, 0x2a6aa8],
+    emblem: [0x2f6f9c, 0x021220], glow: [0x1a7cc2, 0x1090ff], eye: [0.2, 0.75, 1.6], light: 0x4aa8ff,
+  },
+} as const;
+
+export function palette(livery: Livery) {
+  const { mantle, scarf, cape, emblem, glow, eye, light } = DYES[livery];
   return {
+    eyeGlow: eye,
+    light,
     // Dua sisi: lempengnya terbuka, bagian dalamnya kadang kelihatan.
     steel: worn(paint(0xa3a9b3, 0.4, { side: THREE.DoubleSide, metalness: 0.55, emissive: 0x141920, flatShading: true })),
     steelDark: worn(paint(0x5f646e, 0.48, { metalness: 0.55, emissive: 0x0d1015, flatShading: true })),
@@ -49,13 +66,13 @@ export function palette() {
     cloth: worn(paint(0x2b2d33, 0.95, { side: THREE.DoubleSide, emissive: 0x07080a })),
     leather: worn(paint(0x46331f, 0.75)),
     leatherDark: worn(paint(0x261b14, 0.8)),
-    mantle: translucent(worn(paint(0x5a2627, 0.95, { side: THREE.DoubleSide, emissive: 0x0e0404, flatShading: true })), 0x9a3424, 0.07),
-    scarf: translucent(paint(0x6b2219, 0.9, { side: THREE.DoubleSide, emissive: 0x1a0503 }), 0xa03822, 0.09),
-    cape: translucent(paint(0x64282a, 0.95, { side: THREE.DoubleSide, emissive: 0x1c0708 }), 0x9a3424, 0.08),
+    mantle: translucent(worn(paint(mantle[0], 0.95, { side: THREE.DoubleSide, emissive: mantle[1], flatShading: true })), mantle[2], 0.07),
+    scarf: translucent(paint(scarf[0], 0.9, { side: THREE.DoubleSide, emissive: scarf[1] }), scarf[2], 0.09),
+    cape: translucent(paint(cape[0], 0.95, { side: THREE.DoubleSide, emissive: cape[1] }), cape[2], 0.08),
     field: worn(paint(0x23262d, 0.7, { metalness: 0.25 })),
-    emblem: worn(paint(0x8a4526, 0.75, { emissive: 0x1c0702 })),
+    emblem: worn(paint(emblem[0], 0.75, { emissive: emblem[1] })),
     blade: paint(0xaeb5c2, 0.28, { metalness: 0.75, emissive: 0x10151e }),
-    ember: paint(0xc2481a, 0.5, { emissive: 0xff5410, emissiveIntensity: 0.9 }),
+    ember: paint(glow[0], 0.5, { emissive: glow[1], emissiveIntensity: 0.9 }),
     hollow: new THREE.MeshBasicMaterial({ color: 0x050406 }),
     eye: new THREE.MeshBasicMaterial({ color: 0xff8a3a, toneMapped: false }),
   };
