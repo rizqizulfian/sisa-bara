@@ -7,7 +7,7 @@ import { translucent } from './light.ts';
 type Triple = [x: number, y: number, z: number];
 type Palette = ReturnType<typeof palette>;
 
-const paint = (color: number, roughness = 0.75, extra: THREE.MeshStandardMaterialParameters = {}) =>
+export const paint = (color: number, roughness = 0.75, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness, ...extra });
 
 // Noda jelaga dan gores: noise di ruang sendi, jadi tetap nempel saat badannya bergerak.
@@ -19,7 +19,7 @@ const GRIME = `
       mix(mix(grimeHash(i), grimeHash(i + vec3(1, 0, 0)), f.x), mix(grimeHash(i + vec3(0, 1, 0)), grimeHash(i + vec3(1, 1, 0)), f.x), f.y),
       mix(mix(grimeHash(i + vec3(0, 0, 1)), grimeHash(i + vec3(1, 0, 1)), f.x), mix(grimeHash(i + vec3(0, 1, 1)), grimeHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
   }`;
-function worn(material: THREE.MeshStandardMaterial) {
+export function worn(material: THREE.MeshStandardMaterial) {
   // Goresan cuma ada di logam; kain dan kulit cukup bernoda.
   const shine = material.metalness > 0.5 ? 0.6 : 0;
   material.onBeforeCompile = (shader) => {

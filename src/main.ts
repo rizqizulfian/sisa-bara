@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { TUNING } from './sim/tuning.ts';
 import { createWorld, step, attackShape } from './sim/world.ts';
-import { RIDER } from './sim/tuning.ts';
 import { createDuel, stepDuel } from './sim/duel.ts';
 import { inIframes } from './sim/fighter.ts';
 import type { Bout, Duel, FighterKind, GameEvent, Input, Player, PlayerId, Point, Tuning, World } from './sim/types.ts';
@@ -65,7 +64,7 @@ const stage = createStage(canvas, tuning.arena.radius);
 const { scene, camera, update: updateStage, adapt } = stage;
 // Pemain 1 dan Pemain 2. Yang kedua cuma tampil di mode duel.
 const wanderers = [createHero(), createHero('frost')];
-const riders = [createRider(0xffffff, 0xc0392b), createRider(0x8fd0ff, 0x2f6fae)];
+const riders = [createRider(0, 'sun'), createRider(1, 'moon')];
 const kinds: [FighterKind, FighterKind] = ['wanderer', 'wanderer'];
 /** Badan yang sedang dipakai tiap pemain. */
 const heroes = [...wanderers] as (ReturnType<typeof createHero> | ReturnType<typeof createRider>)[];
@@ -73,8 +72,9 @@ const models = [...wanderers, ...riders];
 const warden = createWarden();
 scene.add(...models.map(({ root }) => root), warden.root);
 for (const { root } of models.slice(1)) root.visible = false;
-const skills = createSkills(scene);
 const fx = createEffects(scene);
+const skills = createSkills(scene, fx.emit);
+const bladeTips = [new THREE.Vector3(), new THREE.Vector3()];
 const telegraph = createTelegraph(scene);
 const swordTrails = heroes.map(() => createSwordTrail(scene));
 const bladeBase = new THREE.Vector3();
@@ -359,20 +359,6 @@ function react(event: GameEvent) {
 const FIRE = [0xff7a1c, 0x35b6ff];
 const SKILL_NAMES = ['TEBASAN API', 'DUEL KEHORMATAN', 'PASUKAN TENGKORAK'];
 
-/** Semburan api berbentuk kipas di depan penunggang. */
-function showFlame(p: Player) {
-  const color = FIRE[p.id];
-  for (let i = -3; i <= 3; i++) {
-    const a = p.facing + (i / 3) * ((RIDER.flame.arc * Math.PI) / 360);
-    const dir = { x: Math.sin(a), y: 0.12, z: Math.cos(a) };
-    fx.spray(p.x + dir.x, 1.2, p.z + dir.z, dir, color, 14, 1.5);
-    fx.cut(p.x + dir.x * 2.6, 1.1, p.z + dir.z * 2.6, dir, color, 2.2);
-  }
-  fx.ring(p.x, p.z, RIDER.flame.range, color, 0.5);
-  flash(p.id ? '#5ab4ff' : '#ff8a2a', 0.6, 400);
-  shake = Math.max(shake, 0.25);
-}
-
 /** Sama seperti `react`, tapi layarnya milik berdua: tulisan muncul di sisi pemainnya. */
 function reactDuel({ fighters }: Duel, event: GameEvent) {
   audio.play(event.type, event);
@@ -392,14 +378,23 @@ function reactDuel({ fighters }: Duel, event: GameEvent) {
   else if (event.type === 'cast') {
     call(SKILL_NAMES[p.skill], '#ffd54a', slot);
     fx.ring(p.x, p.z, 1.8, FIRE[who], 0.5);
-  } else if (event.type === 'flame') showFlame(p);
+  } else if (event.type === 'flame') {
+    skills.flame(p);
+    flash(who ? '#5ab4ff' : '#ff8a2a', 0.55, 380);
+    // Kamera terdorong searah tebasannya.
+    nudge.set(Math.sin(p.facing) * 0.5, -0.05, Math.cos(p.facing) * 0.5);
+    shake = Math.max(shake, 0.25);
+  }
   else if (event.type === 'arena') {
-    fx.ring(event.x!, event.z!, duel!.arena!.radius, FIRE[who], 0.9);
-    fx.dust(event.x!, event.z!, 40, 6);
+    skills.enclose(duel!, p, foe);
+    fx.dust(event.x!, event.z!, 24, 6);
     shake = Math.max(shake, 0.3);
   } else if (event.type === 'army') {
-    for (const bones of duel!.army) if (bones.owner === who) fx.dust(bones.x, bones.z, 8, 2);
-  } else if (event.type === 'bones') fx.spray(event.x!, 1, event.z!, { x: 0, y: 0.8, z: 0 }, 0xe8e0c8, 18, 0.8);
+    skills.raise(duel!, p);
+    fx.dust(p.x, p.z, 30, 6);
+    fovKick = 7;
+    shake = 0.45;
+  } else if (event.type === 'bones') skills.shatter(who, event.x!, event.z!, { x: Math.sin(p.facing), z: Math.cos(p.facing) });
   else if (event.type === 'hurt') showHurt(p, push, foe.cut);
   else if (event.type === 'parry') {
     call('TANGKIS', '#ffe2a3', slot);
@@ -703,7 +698,7 @@ function frame(now: number) {
     const cutting = p.state === 'attack' && hero.cutting();
     const strong = p.move === 'heavy' || p.move === 'attack3';
     swordTrails[i](animDt, cutting || (p.state === 'cast' && hero.cutting()), bladeBase, bladeTip, strong || p.state === 'cast' ? FIRE[i] : 0xd8e8ff);
-    if (p.state === 'cast') fx.embers(bladeTip.x, bladeTip.y, bladeTip.z, animDt, 40);
+    bladeTips[i].copy(bladeTip);
 
     ghostClocks[i] -= animDt;
     if (inIframes(bout, p) && ghostClocks[i] <= 0) {
@@ -714,7 +709,7 @@ function frame(now: number) {
   // Jejak pedang Pemain 2 dibiarkan habis sendiri kalau duelnya ditinggal.
   if (!duel) swordTrails[1](dt, false, bladeBase, bladeTip, 0);
   audio.update(bout, fighters, animDt);
-  skills.update(duel, animDt);
+  skills.update(duel, bladeTips, animDt);
 
   if (!duel) warden.pose(b, animDt, player);
   const show = !duel && $<HTMLInputElement>('show-hitbox').checked && (b.state === 'windup' || b.state === 'air' || b.state === 'active');
@@ -730,7 +725,7 @@ function frame(now: number) {
   else heart.set(b.x + Math.sin(b.facing) * 0.5, 1.9, b.z + Math.cos(b.facing) * 0.5);
   const settle = 1 - Math.exp(-dt * 5);
   const bossAlive = !duel && b.state !== 'dead';
-  mood.heat += ((bossAlive && b.enraged ? 1 : 0) - mood.heat) * settle;
+  mood.heat += (((bossAlive && b.enraged) || (duel?.army.length && !duel.army[0].owner) ? 1 : 0) - mood.heat) * settle;
   mood.faint += ((duel ? 0 : Math.max(0, 1 - player.hp / (tuning.player.hp * 0.35))) - mood.faint) * settle;
   mood.focus += ((bout.slow > 0 ? 1 : 0) - mood.focus) * (1 - Math.exp(-dt * 18));
   if (bossAlive) fx.embers(b.x, 1.9, b.z, animDt, b.enraged ? 34 : 9);

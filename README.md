@@ -104,7 +104,8 @@ panel `T` selagi main. Di panel itu juga ada mode ringan kalau gamenya terasa be
 - `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
   (`fighter.ts` = gerak si Pengembara, `world.ts` = lawan boss, `duel.ts` = dua pemain)
 - `src/render/` arena, karakter, efek. `post.ts` = jalur gambar (pantulan air, cahaya di kabut, motion blur, color grade), `light.ts` = bayangan lembut dan cahaya tembus kain, `particles.ts` = semua butiran
-  (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.ts`)
+  (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.ts`).
+  Raja Berkuda: `rider-model.ts` = bentuk, `rider.ts` = pose dan gerak, `tube.ts` = badan lentur, `skills.ts` = efek skill, `fire.ts` = api berlapis, `skeletons.ts` = pasukan tengkorak
 - `src/music.ts` musik adaptif: tema judul, lagu boss, lapisan amarah
 - `src/main.ts` loop, kamera, HUD
 

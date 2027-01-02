@@ -8,6 +8,8 @@ type ToLocal = (mesh: Solid) => THREE.Matrix4;
 function merge(meshes: Solid[], toLocal: ToLocal) {
   const { material } = meshes[0];
   const withUv = 'map' in material && Boolean(material.map);
+  const withColor = meshes.every(({ geometry }) => geometry.attributes.color);
+  const color: number[] = [];
   const position: number[] = [];
   const normal: number[] = [];
   const uv: number[] = [];
@@ -25,6 +27,7 @@ function merge(meshes: Solid[], toLocal: ToLocal) {
       position.push(point.x, point.y, point.z);
       point.fromBufferAttribute(attributes.normal, i).applyMatrix3(normalMatrix).normalize();
       normal.push(point.x, point.y, point.z);
+      if (withColor) color.push(attributes.color.getX(i), attributes.color.getY(i), attributes.color.getZ(i));
       if (withUv) uv.push(attributes.uv.getX(i), attributes.uv.getY(i));
     }
     // Skala negatif membalik muka segitiga, jadi urutannya dibalik lagi.
@@ -39,6 +42,7 @@ function merge(meshes: Solid[], toLocal: ToLocal) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  if (withColor) geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
   if (withUv) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(index);
   return geometry;

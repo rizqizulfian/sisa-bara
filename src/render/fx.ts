@@ -72,7 +72,7 @@ export function createEffects(scene: THREE.Scene) {
     const copy = new THREE.Group();
     source.updateMatrixWorld(true);
     source.traverseVisible((node) => {
-      if (!isMesh(node)) return;
+      if (!isMesh(node) || node.userData.effect) return;
       const mesh = new THREE.Mesh(node.geometry, mat);
       mesh.layers.set(GHOSTS);
       mesh.matrixAutoUpdate = false;
@@ -160,7 +160,7 @@ export function createEffects(scene: THREE.Scene) {
     }
   }
 
-  return { dust, sparks, embers, ghost, ring, spray, cut, streaks, kick, update };
+  return { emit: particles.emit, dust, sparks, embers, ghost, ring, spray, cut, streaks, kick, update };
 }
 
 // Garis bantu area serangan boss (bisa dimatikan di panel tuning).

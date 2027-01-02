@@ -68,7 +68,7 @@ const fragmentShader = `
     gl_FragColor = vec4(vColor.rgb * alpha, alpha * (1.0 - vGlow));
   }`;
 
-export function createParticles(scene: THREE.Scene, capacity = 1200) {
+export function createParticles(scene: THREE.Scene, capacity = 2600) {
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);

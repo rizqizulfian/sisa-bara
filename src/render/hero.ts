@@ -17,7 +17,7 @@ const DOWN = vec(0, -1, 0);
 
 // IK dua ruas: cari siku/lutut dari posisi pangkal dan target ujung.
 const ik = { dir: vec(), bend: vec(), joint: vec(), end: vec() };
-function solve(
+export function solve(
   upper: THREE.Object3D, lower: THREE.Object3D,
   origin: THREE.Vector3, target: THREE.Vector3, pole: THREE.Vector3, a: number, b: number,
 ) {
@@ -38,7 +38,7 @@ function solve(
 
 const basis = { x: vec(), y: vec(), z: vec(), m: new THREE.Matrix4() };
 /** Arahkan +z lokal ke `forward`, dengan +y sedekat mungkin ke `up`. */
-function orient(node: THREE.Object3D, forward: THREE.Vector3, up: THREE.Vector3) {
+export function orient(node: THREE.Object3D, forward: THREE.Vector3, up: THREE.Vector3) {
   const { x, y, z, m } = basis;
   z.copy(forward).normalize();
   x.crossVectors(up, z);
