@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TUNING } from '../src/sim/tuning.ts';
+import { RIDER, TUNING } from '../src/sim/tuning.ts';
 import type { CutName, Input, Point, Tuning, World } from '../src/sim/types.ts';
 import { createWorld, step, startBossAttack } from '../src/sim/world.ts';
 
@@ -282,4 +282,86 @@ test('a heavy attack keeps its own cut', () => {
   faceOff(world);
   run(world, STEP, { heavy: true, move: { x: -1, z: 0 }, lock: true });
   assert.equal(world.player.cut, 'cleave');
+});
+
+// --- Raja Berkuda lawan boss ---
+function mounted(gap = 3) {
+  const world = createWorld(structuredClone(TUNING), () => 0, 'rider');
+  world.boss.wait = Infinity;
+  Object.assign(world.boss, { x: 0, z: 0 });
+  Object.assign(world.player, { x: 0, z: gap, facing: Math.PI, cooldowns: [0, 0, 0] });
+  return world;
+}
+const cast = (world: World, skill: 0 | 1 | 2) => step(world, { ...IDLE, skill }, STEP);
+
+test('the wanderer has no skills against the boss', () => {
+  const world = setup();
+  cast(world, 0);
+  assert.equal(world.player.state, 'idle');
+});
+
+test('the flame slash burns the boss and shakes its balance', () => {
+  const world = mounted();
+  cast(world, 0);
+  run(world, RIDER.skills[0].release + 0.05);
+  assert.equal(world.boss.hp, TUNING.boss.hp - RIDER.flame.damage);
+  assert.ok(world.boss.poise > RIDER.poise.flame - 2);
+});
+
+test('the honor ring holds the boss and stops it from steadying itself', () => {
+  const world = mounted();
+  world.boss.poise = 50;
+  cast(world, 1);
+  run(world, 1);
+  const { arena, boss } = world;
+  assert.ok(arena);
+  const before = boss.poise;
+  run(world, 1);
+  assert.equal(boss.poise, before);
+  boss.x = 18;
+  run(world, STEP);
+  assert.ok(Math.hypot(boss.x - arena.x, boss.z - arena.z) <= arena.radius - TUNING.boss.radius + 1e-6);
+  run(world, RIDER.honor.time);
+  assert.equal(world.arena, null);
+});
+
+test('the skeleton army chips away at the boss', () => {
+  const world = mounted();
+  cast(world, 2);
+  const events = run(world, 5);
+  assert.ok(events.includes('army') && events.includes('arena'));
+  assert.ok(world.boss.hp <= TUNING.boss.hp - RIDER.flame.damage - RIDER.army.damage * 5, `hp=${world.boss.hp}`);
+});
+
+test('a boss attack crushes the skeletons in its way', () => {
+  const world = mounted(1.8);
+  world.army.push({ id: 0, owner: 0, x: 0.8, z: 1.5, facing: Math.PI, state: 'walk', time: 0, age: 0, strikes: 2 });
+  startBossAttack(world, 'sweep');
+  assert.ok(run(world, 1).includes('bones'));
+});
+
+test('the ultimate is not interrupted by a boss hit', () => {
+  const world = mounted(1.8);
+  startBossAttack(world, 'sweep');
+  cast(world, 2);
+  const events = run(world, 1.3);
+  assert.ok(events.includes('hurt') && events.includes('army'), events.join());
+});
+
+test('an ultimate from across the hall does not drag the boss over', () => {
+  const world = mounted(18);
+  cast(world, 2);
+  const events = run(world, 1.3);
+  assert.ok(events.includes('army') && !events.includes('arena'));
+  assert.ok(Math.hypot(world.boss.x, world.boss.z) < 1);
+});
+
+test('the army falls apart once the boss is down', () => {
+  const world = mounted();
+  world.boss.hp = RIDER.flame.damage;
+  cast(world, 2);
+  run(world, RIDER.skills[2].release + 0.1);
+  assert.equal(world.result, 'won');
+  run(world, RIDER.army.fade + 0.1);
+  assert.equal(world.army.length, 0);
 });

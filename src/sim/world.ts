@@ -1,12 +1,13 @@
 // Aturan permainan tanpa rendering, supaya bisa dites di Node.
 // Sudut hadap: 0 = +z, maju = (sin, cos).
-import { TUNING, BOSS_ATTACKS } from './tuning.ts';
+import { TUNING, BOSS_ATTACKS, RIDER } from './tuning.ts';
 import {
   angleDiff, block, blocks, clamp, createFighter, emit, hurt, inIframes, isDodge, moveActor, press, reaches, setState, updateFighter,
 } from './fighter.ts';
-import type { AttackName, GameEvent, HitShape, Input, Tuning, World } from './types.ts';
+import { crumble, disband, holdArena, marchArmy, releaseSkill, startSkill, unshakable } from './skills.ts';
+import type { AttackName, EventData, FighterKind, GameEvent, HitShape, Input, Tuning, World } from './types.ts';
 
-export function createWorld(tuning: Tuning = TUNING, random: () => number = Math.random): World {
+export function createWorld(tuning: Tuning = TUNING, random: () => number = Math.random, kind: FighterKind = 'wanderer'): World {
   return {
     tuning,
     random,
@@ -15,7 +16,9 @@ export function createWorld(tuning: Tuning = TUNING, random: () => number = Math
     slow: 0,
     result: null,
     events: [],
-    player: createFighter(tuning, 0, 0, 6, Math.PI),
+    arena: null,
+    army: [],
+    player: createFighter(tuning, 0, 0, 6, Math.PI, kind),
     boss: {
       x: 0, z: -4, facing: 0,
       hp: tuning.boss.hp,
@@ -43,6 +46,7 @@ export function step(world: World, input: Input, dt: number): GameEvent[] {
     world.slow = 0;
     if (p.state === 'dead') p.time += dt;
     if (world.boss.state === 'dead') world.boss.time += dt;
+    march(world, dt);
     return world.events;
   }
 
@@ -62,24 +66,44 @@ export function step(world: World, input: Input, dt: number): GameEvent[] {
   }
   world.clock += dt;
 
-  const { x, z } = world.boss;
-  if (updateFighter(world, p, { x, z, radius: world.tuning.boss.radius }, input, playerDt)) tryHitBoss(world);
+  const { boss: b, tuning: t } = world;
+  const foe = { x: b.x, z: b.z, radius: t.boss.radius };
+  startSkill(world, p, foe, playerDt);
+  if (updateFighter(world, p, foe, input, playerDt)) tryHitBoss(world);
+  releaseSkill(world, p, foe, b.state === 'air', () => strikeBoss(world, RIDER.flame.damage, RIDER.poise.flame, { by: 'flame' }));
+  march(world, playerDt);
   updateBoss(world, bossDt);
   separate(world);
+  holdArena(world, [{ at: p, radius: p.radius }, { at: b, radius: t.boss.radius }], dt);
+  if (world.result) disband(world);
   return world.events;
+}
+
+function march(world: World, dt: number) {
+  const { boss: b, tuning: t } = world;
+  marchArmy(world, dt, () => ({ x: b.x, z: b.z, radius: t.boss.radius }), (bones) => {
+    // Gigitan kecil ga menahan waktu; lima tengkorak bakal bikin gamenya tersendat.
+    const { stop } = world;
+    strikeBoss(world, RIDER.army.damage, RIDER.poise.bones, { by: 'bones', x: bones.x, z: bones.z });
+    world.stop = stop;
+  });
 }
 
 function tryHitBoss(world: World) {
   const { player: p, boss: b, tuning: t } = world;
-  if (b.state === 'dead' || b.state === 'air') return;
-  if (!reaches(world, p, b, t.boss.radius)) return;
+  if (b.state === 'dead' || b.state === 'air' || !reaches(world, p, b, t.boss.radius)) return;
   const move = t[p.move];
-
   p.hitDone = true;
-  const damage = Math.round(move.damage * (b.state === 'stagger' ? t.boss.staggerBonus : 1));
+  strikeBoss(world, move.damage, move.poise, { move: p.move });
+}
+
+function strikeBoss(world: World, power: number, poise: number, data: EventData) {
+  const { boss: b, tuning: t } = world;
+  if (b.state === 'dead' || b.state === 'air') return;
+  const damage = Math.round(power * (b.state === 'stagger' ? t.boss.staggerBonus : 1));
   b.hp = Math.max(0, b.hp - damage);
   world.stop = t.feel.hitStop;
-  emit(world, 'hit', { damage, move: p.move, x: b.x, z: b.z });
+  emit(world, 'hit', { x: b.x, z: b.z, ...data, damage });
 
   if (b.hp <= 0) {
     setState(b, 'dead');
@@ -91,7 +115,7 @@ function tryHitBoss(world: World) {
     b.enraged = true;
     emit(world, 'enrage');
   }
-  addPoise(world, move.poise);
+  addPoise(world, poise);
 }
 
 function addPoise(world: World, amount: number) {
@@ -150,7 +174,7 @@ function resolveBossHit(world: World) {
   const safe = invulnerable(world);
 
   if (b.time === 0 && safe && isDodge(p.state) && p.time <= t.feel.perfectWindow &&
-      inShape(shape, p.fromX, p.fromZ, t.player.radius)) {
+      inShape(shape, p.fromX, p.fromZ, p.radius)) {
     b.resolved = true;
     p.stamina = Math.min(t.player.stamina, p.stamina + t[p.state].cost);
     p.regenWait = 0;
@@ -159,7 +183,7 @@ function resolveBossHit(world: World) {
     return;
   }
 
-  if (!inShape(shape, p.x, p.z, t.player.radius)) return;
+  if (!inShape(shape, p.x, p.z, p.radius)) return;
   if (safe) {
     if (!b.evaded && isDodge(p.state)) emit(world, 'evade');
     b.evaded = true;
@@ -184,7 +208,7 @@ function resolveBossHit(world: World) {
   if (world.clock - p.dodgeAt < 0.9) emit(world, 'early');
   emit(world, 'hurt', { damage });
   if (p.hp <= 0) die(world);
-  else hurt(p, b, t.hurt.duration);
+  else if (!unshakable(p)) hurt(p, b, t.hurt.duration);
 }
 
 // Tangkisan pas: ga kena apa-apa, dan keseimbangan boss terkikis banyak.
@@ -210,12 +234,25 @@ function chooseAttack(world: World, dist: number): AttackName {
   return pool[Math.floor(world.random() * pool.length)];
 }
 
+/** Serangan boss jatuh: pemain dicek, dan tengkorak di areanya ikut hancur. */
+function land(world: World) {
+  setState(world.boss, 'active');
+  emit(world, 'strike', { attack: world.boss.attack! });
+  const shape = attackShape(world)!;
+  for (const bones of world.army) {
+    if (bones.state === 'dead' || bones.state === 'rise' || !inShape(shape, bones.x, bones.z, 0.4)) continue;
+    crumble(bones);
+    emit(world, 'bones', { x: bones.x, z: bones.z });
+  }
+  resolveBossHit(world);
+}
+
 function updateBoss(world: World, realDt: number) {
   const { boss: b, player: p, tuning: t } = world;
   if (b.state === 'dead' || world.result) return;
   const dt = realDt * (b.enraged ? 1.15 : 1);
   b.time += dt;
-  b.poise = Math.max(0, b.poise - 8 * dt);
+  if (!world.arena) b.poise = Math.max(0, b.poise - 8 * dt);
 
   const dx = p.x - b.x;
   const dz = p.z - b.z;
@@ -224,7 +261,7 @@ function updateBoss(world: World, realDt: number) {
     b.facing += clamp(angleDiff(Math.atan2(dx, dz), b.facing), -rate * dt, rate * dt);
   };
   const advance = (speed: number) => {
-    const travel = Math.min(speed * dt, Math.max(0, dist - t.boss.radius - t.player.radius - 0.4));
+    const travel = Math.min(speed * dt, Math.max(0, dist - t.boss.radius - p.radius - 0.4));
     moveActor(world, b, Math.sin(b.facing) * travel, Math.cos(b.facing) * travel, t.boss.radius);
   };
 
@@ -260,9 +297,7 @@ function updateBoss(world: World, realDt: number) {
       if (b.attack === 'leap') {
         setState(b, 'air');
       } else {
-        setState(b, 'active');
-        emit(world, 'strike', { attack: b.attack! });
-        resolveBossHit(world);
+        land(world);
       }
     }
   } else if (b.state === 'air') {
@@ -272,9 +307,7 @@ function updateBoss(world: World, realDt: number) {
     b.x = from.x + (to.x - from.x) * k;
     b.z = from.z + (to.z - from.z) * k;
     if (b.time >= attack.air!) {
-      setState(b, 'active');
-      emit(world, 'strike', { attack: b.attack! });
-      resolveBossHit(world);
+      land(world);
     }
   } else if (b.state === 'active') {
     if (b.time >= attack.active) setState(b, 'recovery');
@@ -298,6 +331,6 @@ function separate(world: World) {
   const dx = p.x - b.x;
   const dz = p.z - b.z;
   const dist = Math.hypot(dx, dz) || 0.001;
-  const min = t.player.radius + t.boss.radius;
-  if (dist < min) moveActor(world, p, (dx / dist) * (min - dist), (dz / dist) * (min - dist), t.player.radius);
+  const min = p.radius + t.boss.radius;
+  if (dist < min) moveActor(world, p, (dx / dist) * (min - dist), (dz / dist) * (min - dist), p.radius);
 }

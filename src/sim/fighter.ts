@@ -58,6 +58,7 @@ export function press(world: Bout, p: Player, input: Input) {
   };
   if (input.attack) queue('attack');
   if (input.heavy) queue('heavy');
+  if (input.skill !== undefined && p.kind === 'rider') p.wanted = { skill: input.skill, at: world.clock };
   if (input.dodge) {
     queue('dodge');
     if (world.clock - p.hitAt < 0.25) emit(world, 'late', { who: p.id });
@@ -238,7 +239,7 @@ export function updateFighter(world: Bout, p: Player, foe: Foe, input: Input, dt
     moveActor(world, p, p.dirX * travel, p.dirZ * travel, p.radius);
     if (p.time >= p.stun) setState(p, 'idle');
   } else if (p.state === 'cast') {
-    // Efek dan selesainya rapalan diurus duel.ts.
+    // Efek dan selesainya rapalan diurus skills.ts.
   } else if (guarding) {
     if (p.state !== 'guard') {
       setState(p, 'guard');

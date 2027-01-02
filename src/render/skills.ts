@@ -8,7 +8,7 @@ import { joint, add, riderPalette } from './rider-model.ts';
 import { createArmy } from './skeletons.ts';
 import { FRONT, loft } from './tube.ts';
 import { RIDER } from '../sim/tuning.ts';
-import type { Duel, Player, Point } from '../sim/types.ts';
+import type { Bout, Player, Point } from '../sim/types.ts';
 
 const ARC = (RIDER.flame.arc * Math.PI) / 180;
 const REACH = RIDER.flame.range;
@@ -265,7 +265,7 @@ function createStandard(crest: 'sun' | 'moon', i: number) {
 }
 
 export function createSkills(scene: THREE.Scene, emit: (particle: Particle) => void) {
-  // Satu induk: disembunyikan di luar duel, termasuk lampunya.
+  // Satu induk: disembunyikan kalau ga ada yang punya skill, termasuk lampunya.
   const stage = new THREE.Group();
   stage.visible = false;
   scene.add(stage);
@@ -291,7 +291,7 @@ export function createSkills(scene: THREE.Scene, emit: (particle: Particle) => v
   const spread = (range: number) => (Math.random() - 0.5) * range;
   const nextTongue = [0, 0];
   const ring = { owner: 0, power: 0, age: 9, bearing: 0, x: 0, z: 0, radius: 1, total: 1, landed: 0 };
-  let bout: Duel | null = null;
+  let last: Bout | null = null;
   let emberClock = 0;
 
   const hot = (owner: number, gain: number) => tint.copy(FLAMES[owner].bright.value).lerp(FLAMES[owner].core.value, Math.random() * 0.5).multiplyScalar(gain);
@@ -353,8 +353,7 @@ export function createSkills(scene: THREE.Scene, emit: (particle: Particle) => v
   }
 
   /** Skill 2: retakan melesat ke lawan, lalu lingkarannya menutup dari dua sisi dan pedang-pedang jatuh. */
-  function enclose(duel: Duel, p: Player, foe: Point) {
-    const { arena } = duel;
+  function enclose({ arena }: Bout, p: Player, foe: Point) {
     if (!arena) return;
     const bearing = Math.atan2(p.x - arena.x, p.z - arena.z);
     Object.assign(ring, { owner: p.id, age: 0, bearing, x: arena.x, z: arena.z, radius: arena.radius, total: arena.left, landed: 0 });
@@ -367,12 +366,12 @@ export function createSkills(scene: THREE.Scene, emit: (particle: Particle) => v
   }
 
   /** Skill 3: retakan menjalar ke tiap kubur, lalu pilar api membuka jalan buat tengkoraknya. */
-  function raise(duel: Duel, p: Player) {
+  function raise({ army }: Bout, p: Player) {
     const shock = shocks[p.id];
     shock.uniforms.age.value = 0;
     shock.mesh.position.set(p.x, shock.mesh.position.y, p.z);
     shock.mesh.rotation.y = p.facing;
-    duel.army.filter(({ owner }) => owner === p.id).forEach((bones, i) => {
+    army.filter(({ owner }) => owner === p.id).forEach((bones, i) => {
       const delay = Math.max(0, -bones.time);
       crack(p.id, i + 1, p, bones, delay * 0.6);
       const gap = Math.hypot(bones.x - p.x, bones.z - p.z) || 1;
@@ -419,15 +418,15 @@ export function createSkills(scene: THREE.Scene, emit: (particle: Particle) => v
     blaze.intensity = hearth.intensity = 0;
   }
 
-  function update(duel: Duel | null, tips: readonly THREE.Vector3[], dt: number) {
-    stage.visible = duel !== null;
-    if (duel !== bout) clear();
-    bout = duel;
+  function update(bout: Bout | null, fighters: readonly Player[], tips: readonly THREE.Vector3[], dt: number) {
+    stage.visible = bout !== null;
+    if (bout !== last) clear();
+    last = bout;
     fireClock.value += dt;
-    if (!duel) return;
+    if (!bout) return;
     blaze.intensity *= Math.exp(-dt * 6);
 
-    duel.fighters.forEach((p, owner) => {
+    fighters.forEach((p, owner) => {
       const { mesh, uniforms } = fans[owner];
       const aiming = p.state === 'cast' && p.skill !== 1 && !p.hitDone;
       uniforms.age.value += dt;
@@ -471,7 +470,7 @@ export function createSkills(scene: THREE.Scene, emit: (particle: Particle) => v
     }
 
     // --- Arena ---
-    const { arena } = duel;
+    const { arena } = bout;
     ring.age += dt;
     ring.power += ((arena ? 1 : 0) - ring.power) * (1 - Math.exp(-dt * (arena ? 12 : 3.5)));
     const shown = ring.power > 0.02;
@@ -520,7 +519,7 @@ export function createSkills(scene: THREE.Scene, emit: (particle: Particle) => v
       const a = Math.random() * Math.PI * 2;
       ember(ring.owner, ring.x + Math.sin(a) * ring.radius, 0.3 + Math.random(), ring.z + Math.cos(a) * ring.radius, spread(0.6), 1 + Math.random() * 1.6, spread(0.6), 1.5, 0.018);
     }
-    march(duel.army);
+    march(bout.army);
   }
 
   return { update, flame, enclose, raise, shatter };

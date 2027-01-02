@@ -24,6 +24,7 @@ Tombol lawan boss:
 | J / klik kiri | serang (sampai 3 kali beruntun) |
 | L | serangan berat |
 | K (tahan) | tahan perisai; angkat pas sapuan mau kena = tangkis |
+| C / V / B | skill 1 / 2 / ultimate, khusus Raja Berkuda |
 | Shift | lari |
 | Q / Tab | lock-on |
 | T | panel tuning roll |
@@ -56,17 +57,21 @@ membaca beberapa tombol sekaligus, jadi gamepad lebih enak.
 
 ### Raja Berkuda
 
-Karakter kedua, dipilih di layar sebelum duel. Lebih cepat dan jangkauannya lebih
+Karakter kedua, dipilih di layar judul (lawan boss) atau sebelum duel. Lebih cepat dan jangkauannya lebih
 jauh, tapi badannya lebih besar. Roll-nya jadi lompatan kuda.
 
-| Skill | Player 1 | Player 2 | Gamepad | Efek | Jeda |
+| Skill | Player 1 dan lawan boss | Player 2 | Gamepad | Efek | Jeda |
 | --- | --- | --- | --- | --- | --- |
 | Tebasan Api | C | U | LT | semburan api di depan | 6 s |
 | Duel Kehormatan | V | O | A | lawan dikurung di lingkaran api 7 detik | 16 s |
 | Pasukan Tengkorak | B | P | Back | lingkaran, api, dan lima tengkorak sekaligus | 40 s |
 
 Skill bisa di-roll atau ditahan perisai, ga bisa ditangkis. Tengkorak roboh
-sekali tebas. Angkanya ada di `RIDER` di `src/sim/tuning.ts`.
+sekali tebas.
+
+Lawan boss: Tebasan Api bikin dia cepat goyah. Selama terkurung di lingkaran api,
+boss ga bisa menjauh dan keseimbangannya ga pulih. Pasukan tengkorak ikut
+menggerogoti boss, tapi serangan boss menghancurkan yang kena. Angkanya ada di `RIDER` di `src/sim/tuning.ts`.
 
 ## Apa yang bikin roll-nya enak
 
@@ -102,7 +107,7 @@ panel `T` selagi main. Di panel itu juga ada mode ringan kalau gamenya terasa be
 ## Struktur
 
 - `src/sim/` aturan main, tanpa grafis, dites di GitHub Actions
-  (`fighter.ts` = gerak si Pengembara, `world.ts` = lawan boss, `duel.ts` = dua pemain)
+  (`fighter.ts` = gerak si Pengembara, `world.ts` = lawan boss, `duel.ts` = dua pemain, `skills.ts` = skill Raja Berkuda)
 - `src/render/` arena, karakter, efek. `post.ts` = jalur gambar (pantulan air, cahaya di kabut, motion blur, color grade), `light.ts` = bayangan lembut dan cahaya tembus kain, `particles.ts` = semua butiran
   (arenanya Balai Lonceng Tenggelam; tekstur dan langitnya dari noise di `surfaces.ts`).
   Raja Berkuda: `rider-model.ts` = bentuk, `rider.ts` = pose dan gerak, `tube.ts` = badan lentur, `skills.ts` = efek skill, `fire.ts` = api berlapis, `skeletons.ts` = pasukan tengkorak

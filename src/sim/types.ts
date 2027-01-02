@@ -123,6 +123,8 @@ export interface EventData {
   rollAttack?: boolean;
   attack?: AttackName;
   damage?: number;
+  /** Kenanya bukan dari pedang, tapi dari api atau tengkorak. */
+  by?: 'flame' | 'bones';
   x?: number;
   z?: number;
 }
@@ -135,6 +137,9 @@ export interface Bout {
   stop: number;
   slow: number;
   events: GameEvent[];
+  /** Lingkaran duel kehormatan; yang di dalam ga bisa keluar selama `left` belum habis. */
+  arena: (Point & { radius: number; left: number }) | null;
+  army: Skeleton[];
 }
 
 export interface Duel extends Bout {
@@ -142,9 +147,6 @@ export interface Duel extends Bout {
   /** Siapa yang paling lambat selama `slow`. */
   slowed: PlayerId;
   result: PlayerId | 'draw' | null;
-  /** Lingkaran duel kehormatan; dua-duanya ga bisa keluar selama `left` belum habis. */
-  arena: (Point & { radius: number; left: number }) | null;
-  army: Skeleton[];
 }
 
 export interface Skeleton extends Point {

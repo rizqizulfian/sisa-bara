@@ -21,6 +21,7 @@ const ARROWS = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], do
 const SOLO: Keys = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'],
   dodge: ['Space', 'Mouse2'], attack: ['KeyJ', 'Mouse0'], heavy: ['KeyL'], sprint: ['ShiftLeft', 'ShiftRight'], guard: ['KeyK'],
+  skills: [['KeyC'], ['KeyV'], ['KeyB']],
 };
 // Berbagi satu keyboard. Numpad jadi pilihan kedua buat Pemain 2, kalau ada.
 const DUEL: [Keys, Keys] = [

@@ -121,22 +121,26 @@ function showOverlay(next: Screen, title: string, subtitle: string, button: stri
   const ended = next === 'lost' || next === 'won';
   $('controls').hidden = ended || duel !== null;
   $('duel-controls').hidden = ended || duel === null;
-  $('picks').hidden = next !== 'setup';
+  $('picks').hidden = next !== 'setup' && next !== 'title';
   $('rider-help').hidden = ended || duel === null;
   // Roll Pemain 1 ada di Space: tombol yang terfokus bakal kepencet sebelum hasilnya kebaca.
   if (ended && duel) $('start').blur();
   else $('start').focus();
 }
 
-/** Tampilkan badan sesuai karakter pilihan; lawan boss selalu si Pengembara. */
+/** Tampilkan badan sesuai karakter pilihan. */
 function wear() {
   for (const { root } of models) root.visible = false;
   for (const i of [0, 1]) {
-    heroes[i] = duel && kinds[i] === 'rider' ? riders[i] : wanderers[i];
-    heroes[i].root.visible = i === 0 || duel !== null;
-    $(`pick-${i + 1}`).textContent = `Player ${i + 1}: ${kinds[i] === 'rider' ? 'Raja Berkuda' : 'Pengembara'}`;
-    $(`skills-${i + 1}`).hidden = !duel || kinds[i] !== 'rider';
+    const playing = i === 0 || duel !== null;
+    const mounted = kinds[i] === 'rider';
+    heroes[i] = mounted ? riders[i] : wanderers[i];
+    heroes[i].root.visible = playing;
+    $(`pick-${i + 1}`).textContent = `${duel ? `Player ${i + 1}` : 'Karakter'}: ${mounted ? 'Raja Berkuda' : 'Pengembara'}`;
+    $(`skills-${i + 1}`).hidden = !playing || !mounted;
   }
+  $('pick-2').hidden = duel === null;
+  $('solo-skills').hidden = kinds[0] !== 'rider';
 }
 
 /** Pindah antara lawan boss (`null`) dan duel. */
@@ -176,7 +180,7 @@ function start() {
 
 function reset() {
   if (duel) duel = createDuel(tuning, kinds);
-  else world = createWorld(tuning);
+  else world = createWorld(tuning, undefined, kinds[0]);
   lock = true;
   camYaw = Math.PI;
   endTimer = 0;
@@ -188,10 +192,9 @@ function reset() {
 for (const i of [0, 1]) {
   $(`pick-${i + 1}`).addEventListener('click', () => {
     kinds[i] = kinds[i] === 'rider' ? 'wanderer' : 'rider';
-    duel = createDuel(tuning, kinds);
     wins.fill(0);
     wear();
-    aimDuelCamera(duel, 1);
+    reset();
   });
 }
 $('start').addEventListener('click', start);
@@ -318,6 +321,12 @@ function react(event: GameEvent) {
     fovKick = -5;
   } else if (event.type === 'evade') {
     fx.sparks(p.x, 1, p.z, 0x9fd8ff, 6);
+  } else if (event.type === 'hit' && event.by) {
+    const from = event.by === 'flame' ? p : event;
+    const gap = Math.hypot(b.x - from.x!, b.z - from.z!) || 1;
+    const dir = new THREE.Vector3((b.x - from.x!) / gap, 0.2, (b.z - from.z!) / gap);
+    warden.hit(dir, event.by === 'flame' ? 1.5 : 0.35);
+    fx.spray(b.x - dir.x * 0.75, 1.3, b.z - dir.z * 0.75, dir, event.by === 'flame' ? FIRE[0] : SPARK.white, event.by === 'flame' ? 30 : 8);
   } else if (event.type === 'hit') {
     const dir = showHit(p, event, 0.75, event.move === 'heavy' ? 1.9 : 1.55);
     warden.hit(dir, isBig(event) ? 1.5 : 0.85);
@@ -354,13 +363,42 @@ function react(event: GameEvent) {
   else if (event.type === 'late') call('TELAT', '#e0776b');
   else if (event.type === 'stagger') call('GOYAH, HAJAR', '#e8c56a');
   else if (event.type === 'enrage') call('BARANYA MENYALA', '#ff7a4d');
+  else if (event.type === 'bones') {
+    // Dihajar boss, jadi baranya merah dan pecahannya menjauh dari boss.
+    const gap = Math.hypot(event.x! - b.x, event.z! - b.z) || 1;
+    skills.shatter(1, event.x!, event.z!, { x: (event.x! - b.x) / gap, z: (event.z! - b.z) / gap });
+  } else showSkill(world, event, p, b, 'call');
 }
 
 const FIRE = [0xff7a1c, 0x35b6ff];
 const SKILL_NAMES = ['TEBASAN API', 'DUEL KEHORMATAN', 'PASUKAN TENGKORAK'];
 
+/** Skill Raja Berkuda, sama di duel dan lawan boss. */
+function showSkill(bout: Bout, event: GameEvent, p: Player, foe: Point, slot: string) {
+  if (event.type === 'cast') {
+    call(SKILL_NAMES[p.skill], '#ffd54a', slot);
+    fx.ring(p.x, p.z, 1.8, FIRE[p.id], 0.5);
+  } else if (event.type === 'flame') {
+    skills.flame(p);
+    flash(p.id ? '#5ab4ff' : '#ff8a2a', 0.55, 380);
+    // Kamera terdorong searah tebasannya.
+    nudge.set(Math.sin(p.facing) * 0.5, -0.05, Math.cos(p.facing) * 0.5);
+    shake = Math.max(shake, 0.25);
+  } else if (event.type === 'arena') {
+    skills.enclose(bout, p, foe);
+    fx.dust(event.x!, event.z!, 24, 6);
+    shake = Math.max(shake, 0.3);
+  } else if (event.type === 'army') {
+    skills.raise(bout, p);
+    fx.dust(p.x, p.z, 30, 6);
+    fovKick = 7;
+    shake = 0.45;
+  }
+}
+
 /** Sama seperti `react`, tapi layarnya milik berdua: tulisan muncul di sisi pemainnya. */
-function reactDuel({ fighters }: Duel, event: GameEvent) {
+function reactDuel(bout: Duel, event: GameEvent) {
+  const { fighters } = bout;
   audio.play(event.type, event);
   const who = event.who!;
   const p = fighters[who];
@@ -375,26 +413,7 @@ function reactDuel({ fighters }: Duel, event: GameEvent) {
     showPerfect(p);
   } else if (event.type === 'evade') fx.sparks(p.x, 1, p.z, 0x9fd8ff, 6);
   else if (event.type === 'hit') showHit(p, event, 0.3, 1.25);
-  else if (event.type === 'cast') {
-    call(SKILL_NAMES[p.skill], '#ffd54a', slot);
-    fx.ring(p.x, p.z, 1.8, FIRE[who], 0.5);
-  } else if (event.type === 'flame') {
-    skills.flame(p);
-    flash(who ? '#5ab4ff' : '#ff8a2a', 0.55, 380);
-    // Kamera terdorong searah tebasannya.
-    nudge.set(Math.sin(p.facing) * 0.5, -0.05, Math.cos(p.facing) * 0.5);
-    shake = Math.max(shake, 0.25);
-  }
-  else if (event.type === 'arena') {
-    skills.enclose(duel!, p, foe);
-    fx.dust(event.x!, event.z!, 24, 6);
-    shake = Math.max(shake, 0.3);
-  } else if (event.type === 'army') {
-    skills.raise(duel!, p);
-    fx.dust(p.x, p.z, 30, 6);
-    fovKick = 7;
-    shake = 0.45;
-  } else if (event.type === 'bones') skills.shatter(who, event.x!, event.z!, { x: Math.sin(p.facing), z: Math.cos(p.facing) });
+  else if (event.type === 'bones') skills.shatter(who, event.x!, event.z!, { x: Math.sin(p.facing), z: Math.cos(p.facing) });
   else if (event.type === 'hurt') showHurt(p, push, foe.cut);
   else if (event.type === 'parry') {
     call('TANGKIS', '#ffe2a3', slot);
@@ -407,6 +426,7 @@ function reactDuel({ fighters }: Duel, event: GameEvent) {
   } else if (event.type === 'nostamina') showNoStamina(who ? 'stamina-2' : 'stamina');
   else if (event.type === 'early') call('KECEPETAN', '#e8b15c', slot);
   else if (event.type === 'late') call('TELAT', '#e0776b', slot);
+  else showSkill(bout, event, p, foe, slot);
 }
 
 // Layar judul: kamera di depan si Pengembara, biar wajahnya kelihatan.
@@ -415,11 +435,13 @@ function showcase() {
   const wide = innerWidth > 760;
   const sway = calm.matches ? 0 : Math.sin(performance.now() / 4200) * 0.22;
   const angle = p.facing + 0.42 + sway;
-  const distance = wide ? 3.3 : 4.6;
-  camera.position.set(p.x + Math.sin(angle) * distance, 1.55, p.z + Math.cos(angle) * distance);
+  // Raja Berkuda lebih besar, jadi kameranya mundur dan naik.
+  const scale = p.kind === 'rider' ? 1.65 : 1;
+  const distance = (wide ? 3.3 : 4.6) * scale;
+  camera.position.set(p.x + Math.sin(angle) * distance, 1.55 * scale, p.z + Math.cos(angle) * distance);
   // Geser titik pandang supaya karakternya ada di kanan, teks di kiri.
-  const aside = wide ? 0.8 : 0;
-  camera.lookAt(p.x - Math.cos(angle) * aside, wide ? 1.1 : 1.9, p.z + Math.sin(angle) * aside);
+  const aside = wide ? 0.8 * scale : 0;
+  camera.lookAt(p.x - Math.cos(angle) * aside, (wide ? 1.1 : 1.9) * (p.kind === 'rider' ? 1.4 : 1), p.z + Math.sin(angle) * aside);
   camera.fov = 42;
   camera.updateProjectionMatrix();
 }
@@ -441,7 +463,7 @@ function aimDuelCamera({ fighters: [one, two] }: Duel, settle: number) {
   const wide = Math.abs(dx * cos - dz * sin) / 2;
   const deep = Math.abs(dx * sin + dz * cos) / 2;
   const slope = Math.tan(THREE.MathUtils.degToRad(55 / 2)) * camera.aspect;
-  const distance = Math.min(24, Math.max(6.2, (wide + 1.4) / (slope * 0.82) + deep));
+  const distance = Math.min(34, Math.max(6.2, (wide + 1.4) / (slope * 0.82) + deep));
   const x = (one.x + two.x) / 2;
   const z = (one.z + two.z) / 2;
   camPos.lerp(new THREE.Vector3(x - sin * distance, 1.5 + distance * 0.3, z - cos * distance), settle);
@@ -484,8 +506,10 @@ function followPlayer(turn: number, dt: number) {
   } else camYaw -= turn;
 
   const bias = locked ? 0.38 : 0;
-  const wantPos = new THREE.Vector3(p.x - Math.sin(camYaw) * 6.4, 4.4, p.z - Math.cos(camYaw) * 6.4);
-  const wantLook = new THREE.Vector3(p.x + (b.x - p.x) * bias, 1.25, p.z + (b.z - p.z) * bias);
+  // Di atas kuda badannya menutupi boss, jadi kameranya lebih mundur dan tinggi.
+  const [back, height, eye] = p.kind === 'rider' ? [8, 5.6, 1.6] : [6.4, 4.4, 1.25];
+  const wantPos = new THREE.Vector3(p.x - Math.sin(camYaw) * back, height, p.z - Math.cos(camYaw) * back);
+  const wantLook = new THREE.Vector3(p.x + (b.x - p.x) * bias, eye, p.z + (b.z - p.z) * bias);
   camPos.lerp(wantPos, Math.min(1, dt * 9));
   camLook.lerp(wantLook, Math.min(1, dt * 12));
 }
@@ -515,14 +539,6 @@ function updateHud() {
   if (duel) {
     showVitals(duel.fighters[0], duel.tuning.player, '');
     showVitals(duel.fighters[1], duel.tuning.player, '-2');
-    for (const p of duel.fighters) {
-      if (p.kind !== 'rider') continue;
-      $(`skills-${p.id + 1}`).querySelectorAll('i').forEach((el, i) => {
-        const left = p.cooldowns[i];
-        el.classList.toggle('ready', left <= 0);
-        el.textContent = left > 0 ? String(Math.ceil(left)) : el.dataset.key!;
-      });
-    }
     wins.forEach((count, i) => ($(`wins-${i + 1}`).textContent = String(count)));
     if (screen === 'setup' && mode === 'title') {
       const { one, two } = padOwners();
@@ -533,6 +549,15 @@ function updateHud() {
   } else {
     showVitals(p, tuning.player, '');
     $('boss-hp').style.width = $('boss-lag').style.width = percent(b.hp, tuning.boss.hp);
+  }
+
+  for (const { id, kind, cooldowns } of duel?.fighters ?? [p]) {
+    if (kind !== 'rider') continue;
+    $(`skills-${id + 1}`).querySelectorAll('i').forEach((el, i) => {
+      const left = cooldowns[i];
+      el.classList.toggle('ready', left <= 0);
+      el.textContent = left > 0 ? String(Math.ceil(left)) : el.dataset.key!;
+    });
   }
 
   if ($('panel').hidden) return;
@@ -709,7 +734,7 @@ function frame(now: number) {
   // Jejak pedang Pemain 2 dibiarkan habis sendiri kalau duelnya ditinggal.
   if (!duel) swordTrails[1](dt, false, bladeBase, bladeTip, 0);
   audio.update(bout, fighters, animDt);
-  skills.update(duel, bladeTips, animDt);
+  skills.update(fighters.some(({ kind }) => kind === 'rider') || duel ? bout : null, fighters, bladeTips, animDt);
 
   if (!duel) warden.pose(b, animDt, player);
   const show = !duel && $<HTMLInputElement>('show-hitbox').checked && (b.state === 'windup' || b.state === 'air' || b.state === 'active');
@@ -725,7 +750,7 @@ function frame(now: number) {
   else heart.set(b.x + Math.sin(b.facing) * 0.5, 1.9, b.z + Math.cos(b.facing) * 0.5);
   const settle = 1 - Math.exp(-dt * 5);
   const bossAlive = !duel && b.state !== 'dead';
-  mood.heat += (((bossAlive && b.enraged) || (duel?.army.length && !duel.army[0].owner) ? 1 : 0) - mood.heat) * settle;
+  mood.heat += (((bossAlive && b.enraged) || bout.army.some(({ owner }) => owner === 0) ? 1 : 0) - mood.heat) * settle;
   mood.faint += ((duel ? 0 : Math.max(0, 1 - player.hp / (tuning.player.hp * 0.35))) - mood.faint) * settle;
   mood.focus += ((bout.slow > 0 ? 1 : 0) - mood.focus) * (1 - Math.exp(-dt * 18));
   if (bossAlive) fx.embers(b.x, 1.9, b.z, animDt, b.enraged ? 34 : 9);
@@ -735,4 +760,5 @@ function frame(now: number) {
 }
 
 window.game = { get world() { return world; }, get duel() { return duel; }, start };
+wear();
 requestAnimationFrame(frame);

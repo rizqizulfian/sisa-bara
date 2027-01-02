@@ -17,14 +17,14 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   const sky = 0x3c657f;
   scene.background = scene.environment = createSky(new THREE.Vector3(-9, 16, 7).normalize());
   scene.environmentIntensity = 1.5;
-  scene.fog = new THREE.Fog(sky, 18, 75);
+  scene.fog = new THREE.Fog(sky, 24, 85);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 140);
 
   scene.add(new THREE.HemisphereLight(0xa9cbe4, 0x14222c, 0.45));
   const moon = new THREE.DirectionalLight(0xcfe4ff, 2.0);
   moon.position.set(-9, 16, 7);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(1280, 1280);
+  moon.shadow.mapSize.set(1728, 1728);
   const span = radius + 3;
   Object.assign(moon.shadow.camera, { left: -span, right: span, top: span, bottom: -span, far: 45 });
   scene.add(moon);
@@ -90,9 +90,10 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   // Ubin batu di bawah air, masih bundar dan rata.
   const tones = [0x7a8e96, 0x657880, 0x8a9a9c];
   const slabs = tones.map((): { position: number[]; uv: number[] } => ({ position: [], uv: [] }));
-  for (let ring = 0; ring < 5; ring++) {
-    const inner = (radius / 5) * ring;
-    const outer = (radius / 5) * (ring + 1);
+  const rings = Math.round(radius / 2.8);
+  for (let ring = 0; ring < rings; ring++) {
+    const inner = (radius / rings) * ring;
+    const outer = (radius / rings) * (ring + 1);
     const count = Math.max(6, ring * 9);
     for (let i = 0; i < count; i++) {
       const gap = 0.02 / Math.max(1, ring);
@@ -165,8 +166,9 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   scene.add(surfaceLayer);
 
   // Bibir arena: batu-batu rendah yang patah.
-  for (let i = 0; i < 64; i++) {
-    const a = (i / 64) * Math.PI * 2;
+  const curb = Math.round(radius * 4.57);
+  for (let i = 0; i < curb; i++) {
+    const a = (i / curb) * Math.PI * 2;
     if (rand() < 0.18) continue;
     const b = add(new THREE.BoxGeometry(1.15, 0.2 + rand() * 0.2, 0.45), rand() < 0.4 ? moss : stone,
       Math.sin(a) * (radius + 0.35), 0.08, Math.cos(a) * (radius + 0.35));
@@ -182,15 +184,15 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
     add(new THREE.TorusGeometry(r, 0.13, 8, 48), bronze, 0, y, 0, bell).rotation.x = Math.PI / 2;
   }
   add(new THREE.TorusGeometry(0.85, 0.28, 8, 20), bronze, 0, 7.8, 0, bell);
-  bell.position.set(-2.5, -0.5, -25);
+  bell.position.set(-2.5, -0.5, -radius - 11);
   bell.rotation.set(0.18, 0.4, 0.36);
   decor.add(bell);
 
   // Rangka kayu tempat lonceng dulu tergantung.
   for (const [x, h, tilt] of [[-10, 11, 0.04], [6, 7, -0.16]]) {
-    add(new THREE.BoxGeometry(0.9, h, 0.9), wood, x, h / 2 - 0.3, -27).rotation.z = tilt;
+    add(new THREE.BoxGeometry(0.9, h, 0.9), wood, x, h / 2 - 0.3, -radius - 13).rotation.z = tilt;
   }
-  add(new THREE.BoxGeometry(11, 0.7, 0.7), wood, -5, 9.6, -27).rotation.z = -0.13;
+  add(new THREE.BoxGeometry(11, 0.7, 0.7), wood, -5, 9.6, -radius - 13).rotation.z = -0.13;
 
   // Tiang karam dan gapura patah mengelilingi arena.
   for (let i = 0; i < 26; i++) {
@@ -198,7 +200,7 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
     const r = radius + 8 + rand() * 9;
     const x = Math.sin(a) * r;
     const z = Math.cos(a) * r;
-    if (z < -17 && Math.abs(x + 2) < 10) continue;
+    if (z < -radius - 3 && Math.abs(x + 2) < 10) continue;
     const h = 1.2 + rand() * rand() * 8;
     const lean = (rand() - 0.5) * 0.22;
     const shaft = new THREE.CylinderGeometry(0.5, 0.65, h, 8);
@@ -221,13 +223,13 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   const lanterns: { lamp: THREE.Mesh; streak: Glowing; x: number; z: number; seed: number }[] = [];
   const soft = texture((u, v) => gray(clamp01(1 - Math.hypot(u - 0.5, v - 0.5) * 2) ** 2), true, 64);
   const glow = new THREE.MeshBasicMaterial({ color: 0xbdf3ff });
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.5;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.5;
     const x = Math.sin(a) * (radius + 3.5);
     const z = Math.cos(a) * (radius + 3.5);
     const lamp = add(new THREE.OctahedronGeometry(0.24), glow, x, 0.9, z);
     lamp.castShadow = false;
-    // Cahayanya digambar, bukan dihitung: enam lampu asli membebani tiap piksel layar.
+    // Cahayanya digambar, bukan dihitung: delapan lampu asli membebani tiap piksel layar.
     const [, streak] = [[5.5, 5.5, 0.3], [0.9, 6.5, 0.85]].map(([width, length, opacity]) => {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, length), new THREE.MeshBasicMaterial({
         color: 0x7fdcf0, map: soft, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -261,8 +263,9 @@ export function createStage(canvas: HTMLCanvasElement, radius: number) {
   }
 
   // Butiran kabut.
-  const positions = new Float32Array(500 * 3);
-  for (let i = 0; i < 500; i++) positions.set([(rand() - 0.5) * 46, rand() * 6, (rand() - 0.5) * 46], i * 3);
+  const positions = new Float32Array(800 * 3);
+  const drift = (radius + 9) * 2;
+  for (let i = 0; i < 800; i++) positions.set([(rand() - 0.5) * drift, rand() * 6, (rand() - 0.5) * drift], i * 3);
   const mistGeo = new THREE.BufferGeometry();
   mistGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   scene.add(new THREE.Points(mistGeo, new THREE.PointsMaterial({ color: 0xcfe8f5, size: 0.09, map: soft, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));

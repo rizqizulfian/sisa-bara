@@ -101,7 +101,7 @@ export const TUNING = {
     staggerTime: 2.0,
     staggerBonus: 1.6,
   },
-  arena: { radius: 14 },
+  arena: { radius: 20 },
 };
 
 // Duel dua pemain: semua gerakan sama dengan di atas, cuma ini yang beda.
@@ -114,7 +114,7 @@ export const DUEL = {
   breakStun: 0.8,
 };
 
-// Raja Berkuda: lebih besar dan lebih cepat, punya tiga skill. Cuma ada di duel.
+// Raja Berkuda: lebih besar dan lebih cepat, punya tiga skill.
 export const RIDER = {
   radius: 0.7,
   speedScale: 1.2,
@@ -126,8 +126,10 @@ export const RIDER = {
   ],
   flame: { damage: 30, range: 4.5, arc: 120 },
   honor: { radius: 4.5, reach: 9, time: 7 },
-  ultimate: { radius: 6.5, time: 9 },
+  ultimate: { radius: 6.5, reach: 12, time: 9 },
   army: { count: 5, rise: 0.7, speed: 3.4, reach: 1.3, windup: 0.5, recover: 0.5, damage: 7, stun: 0.25, strikes: 2, life: 8, fade: 0.8 },
+  // Seberapa bikin boss goyah. Di dalam lingkaran api, keseimbangannya juga ga pulih.
+  poise: { flame: 40, bones: 8 },
 };
 
 // windup = telegraf, active = saat kena, recovery = celah buat menyerang balik.
