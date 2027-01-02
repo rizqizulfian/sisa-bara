@@ -589,7 +589,7 @@ function frame(now: number) {
   if (taps.has('panel') && !busy) $('panel').hidden = !$('panel').hidden;
   if (taps.has('lock')) lock = !lock;
   if (taps.has('mute')) call(music.toggleMute() ? 'MUSIK MATI' : 'MUSIK NYALA', '#b8b1a4');
-  if (mode !== 'play' && taps.has('switch')) $(document.activeElement === $('start') ? 'other' : 'start').focus();
+  if (mode !== 'play' && taps.has('switch')) $(document.activeElement === $('other') ? 'start' : 'other').focus();
   if (mode !== 'play' && taps.has('confirm')) {
     if (document.activeElement === $('other')) $('other').click();
     else start();
