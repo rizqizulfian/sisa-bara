@@ -10,7 +10,6 @@ import type { BlowName } from './hero-motion.ts';
 import { FORE, HIND, TORSO, add, buildHorseHead, buildHorseLeg, buildKing, buildKingSword, buildSaddle, joint, patches, riderPalette } from './rider-model.ts';
 import type { Crest } from './rider-model.ts';
 import { between, createTube, dye } from './tube.ts';
-import type { Slice } from './tube.ts';
 import { RIDER } from '../sim/tuning.ts';
 import type { CutName, Player, Point, Tuning } from '../sim/types.ts';
 
